@@ -20,6 +20,7 @@ XTS is a flexible, declarative command orchestration system for embedded and dev
 - [Installation](#installation)
 - [Alias Management & Usage](#alias-management--usage)
 - [Example .xts File](#example-xts-file)
+- [Using xts with AI agents](#using-xts-with-ai-agents)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -179,6 +180,15 @@ run:
         - echo "$@"
       params:
         passthrough: true
+```
+
+## Using xts with AI agents
+
+The repository ships an agent skill, [skills/xts/SKILL.md](skills/xts/SKILL.md), that teaches AI coding agents how to find, run and write `.xts` test suites. To install it, copy the `skills/xts` folder into `~/.claude/skills/` or `~/.agents/skills/`, or into a repository's `.agents/skills/`:
+
+```bash
+mkdir -p ~/.agents/skills
+cp -r skills/xts ~/.agents/skills/
 ```
 
 ## Contributing
