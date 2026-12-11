@@ -35,12 +35,12 @@ import sys
 from pathlib import Path
 
 try:
-    from ..utils import info, error, success
+    from ..utils import info, error
     from ..xts_validator import validate_command
     from ..xts_wizard import XTSWizard
     from .base_plugin import BaseXTSPlugin as Plugin
-except:
-    from xts_core.utils import info, error, success
+except ImportError:
+    from xts_core.utils import info, error
     from xts_core.xts_validator import validate_command
     from xts_core.xts_wizard import XTSWizard
     from xts_core.plugins.base_plugin import BaseXTSPlugin as Plugin
@@ -83,9 +83,8 @@ class XTSToolsPlugin(Plugin):
         elif command == 'remote':
             self._remote_tools_cmd(args[1:])
         else:
-            error(f"Unknown tools command: {command}")
             self._print_help()
-            sys.exit(1)
+            error(f"Unknown tools command: {command}")
 
     def _learn_cmd(self, args: list):
         """Learn command invoked from guide. Lists modules or runs a lesson interactively."""
@@ -175,9 +174,8 @@ class XTSToolsPlugin(Plugin):
     def _validate(self, args: list):
         """Validate an .xts file."""
         if not args:
+            print("Usage: xts validate <file> [-v|--verbose] [--json]\n")
             error("File path required")
-            print("\nUsage: xts validate <file> [-v|--verbose] [--json]")
-            sys.exit(1)
         
         filepath = args[0]
         verbose = '-v' in args or '--verbose' in args
@@ -189,9 +187,8 @@ class XTSToolsPlugin(Plugin):
     def _create(self, args: list):
         """Create a new .xts file interactively."""
         if not args:
+            print("Usage: xts create <file> [--resume]\n")
             error("File path required")
-            print("\nUsage: xts create <file> [--resume]")
-            sys.exit(1)
         
         filepath = args[0]
         resume = '--resume' in args
@@ -214,9 +211,8 @@ class XTSToolsPlugin(Plugin):
     def _edit(self, args: list):
         """Edit an existing .xts file interactively."""
         if not args:
+            print("Usage: xts edit <file>\n")
             error("File path required")
-            print("\nUsage: xts edit <file>")
-            sys.exit(1)
         
         filepath = args[0]
         
@@ -290,7 +286,6 @@ class XTSToolsPlugin(Plugin):
             for name, desc in modules:
                 console.print(f"  [bold green]{name:<10}[/bold green] {desc}")
             console.print("")
-            import sys
             sys.exit(0)
 
         # Otherwise, run through YamlRunner

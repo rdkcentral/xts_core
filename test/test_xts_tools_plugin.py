@@ -6,9 +6,7 @@ Tests the XTS Tools plugin which provides validate, create, and edit commands.
 """
 
 import pytest
-import sys
-from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock, call
+from unittest.mock import Mock, patch
 from xts_core.plugins.xts_tools_plugin import XTSToolsPlugin
 
 
@@ -289,26 +287,35 @@ class TestEditCommand:
 class TestHelpCommand:
     """Test help output for each command."""
     
-    def test_validate_help(self):
-        """Test validate command help output."""
+    @pytest.mark.parametrize("command, usage", [
+        ("validate", "Usage: xts validate <file> [-v|--verbose] [--json]"),
+        ("create", "Usage: xts create <file> [--resume]"),
+        ("edit", "Usage: xts edit <file>"),
+    ])
+    def test_missing_file_prints_usage(self, capsys, command, usage):
+        """Each command prints its usage before exiting when no file is given."""
         plugin = XTSToolsPlugin()
-        
-        # Asking for help on an arg parser should trigger SystemExit
-        # But our implementation doesn't use argparse for validate
-        # Let's just verify the command can handle --help gracefully
-        # Actually the implementation doesn't have --help, skip this
-        pass
-    
-    def test_create_help(self):
-        """Test create command help output."""
-        # Wizard handles help internally, this would require running the wizard
-        pass
-    
-    def test_edit_help(self):
-        """Test edit command help output."""
-        # Wizard handles help internally, this would require running the wizard
-        pass
-    
+
+        with pytest.raises(SystemExit) as exc_info:
+            plugin.run([command])
+
+        assert exc_info.value.code == 1
+        out = capsys.readouterr().out
+        assert usage in out
+        assert "File path required" in out
+
+    def test_unknown_command_prints_help(self, capsys):
+        """An unknown command prints the plugin help before exiting."""
+        plugin = XTSToolsPlugin()
+
+        with pytest.raises(SystemExit) as exc_info:
+            plugin.run(['bogus'])
+
+        assert exc_info.value.code == 1
+        out = capsys.readouterr().out
+        assert "Unknown tools command: bogus" in out
+        assert "validate <file>" in out
+
     def test_plugin_help_message(self):
         """Test the plugin prints help when no args provided."""
         plugin = XTSToolsPlugin()
@@ -357,21 +364,22 @@ class TestArgumentParsing:
         mock_validate.assert_called_with('test.xts', True, True)
     
     @patch('xts_core.plugins.xts_tools_plugin.XTSWizard')
-    def test_create_with_extra_args(self, mock_wizard_class):
+    def test_create_with_extra_args(self, mock_wizard_class, tmp_path, monkeypatch):
         """Test create ignores unexpected arguments gracefully."""
+        monkeypatch.chdir(tmp_path)  # so new.xts does not exist
         mock_wizard = Mock()
         mock_wizard.run.return_value = 0
         mock_wizard_class.return_value = mock_wizard
         
         plugin = XTSToolsPlugin()
-        
-        # Should handle or ignore extra arguments
-        try:
-            with pytest.raises(SystemExit) as exc_info:
-                plugin.run(['create', 'new.xts', '--resume', '--extra'])
-        except Exception:
-            # Might fail on extra args, which is acceptable
-            pass
+
+        # Unknown extra arguments are ignored; the wizard still runs
+        with pytest.raises(SystemExit) as exc_info:
+            plugin.run(['create', 'new.xts', '--resume', '--extra'])
+
+        assert exc_info.value.code == 0
+        mock_wizard_class.assert_called_once_with('new.xts', edit_mode=False)
+        mock_wizard.run.assert_called_once_with(resume=True)
 
 
 class TestIntegrationScenarios:
