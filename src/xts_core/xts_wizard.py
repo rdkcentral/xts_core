@@ -35,14 +35,14 @@ import sys
 import re
 import json
 import signal
-from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, Optional
 
 import yaml
 try:
     from yaml import CSafeDumper as SafeDumper
+    from yaml import CSafeLoader as SafeLoader
 except ImportError:
-    from yaml import SafeDumper
+    from yaml import SafeDumper, SafeLoader
 
 try:
     from .utils import error, warning, success, info
@@ -173,7 +173,6 @@ class XTSWizard:
         
         try:
             with open(self.filepath) as f:
-                from yaml import CSafeLoader as SafeLoader
                 self.state.config = yaml.load(f, SafeLoader) or {}
             success(f"Loaded: {self.filepath}")
             print()
@@ -355,7 +354,8 @@ class XTSWizard:
         print("=" * 70)
         
         # Write to temp file for validation
-        temp_file = f"{self.filepath}.tmp"
+        # Keep the .xts suffix so the validator does not warn about it
+        temp_file = f"{self.filepath}.validate.xts"
         try:
             with open(temp_file, 'w') as f:
                 yaml.dump(self.state.config, f, SafeDumper, default_flow_style=False, sort_keys=False)
