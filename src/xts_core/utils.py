@@ -21,6 +21,7 @@
 # *
 #* ******************************************************************************
 import os
+import sys
 
 import rich
 
@@ -56,14 +57,20 @@ def error(error_message: str):
     rich.print(f'[red][bold]ERROR:[/bold] {error_message}[/red]')
     raise SystemExit(1)
 
-def warning(warning_message:str):
+def warning(warning_message:str, stderr:bool=False):
     """
     Print an orange warning message.
 
     Args:
         warning_message (str): Message to be printed as a warning.
+        stderr (bool): Print to stderr, keeping stdout for the command's
+            own output. Defaults to False (stdout).
     """
-    rich.print(f'[dark_orange][bold]{warning_message}[/bold][/dark_orange]')
+    message = f'[dark_orange][bold]{warning_message}[/bold][/dark_orange]'
+    if stderr:
+        rich.print(message, file=sys.stderr)
+    else:
+        rich.print(message)
 
 def is_url(s):
     """Check if a string is a URL.

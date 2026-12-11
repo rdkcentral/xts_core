@@ -75,6 +75,11 @@ try:
 except:
     from xts_core.xts_arg_parser import XTSArgumentParser
 
+try:
+    from .xts_format import check_compatible_text
+except ImportError:
+    from xts_core.xts_format import check_compatible_text
+
 CACHE_DIR = os.path.expanduser("~/.xts/cache")
 ALIAS_FILE = os.path.expanduser("~/.xts/aliases.json")
 
@@ -186,7 +191,9 @@ def fetch_url_to_cache(url):
     print(f"Fetching remote .xts config from: {url}")
     r = requests.get(url)
     r.raise_for_status()
-    
+    # Refuse a file this xts cannot run before it replaces the cached copy.
+    check_compatible_text(r.text, url)
+
     with open(cached_path, "w", encoding="utf-8") as f:
         f.write(r.text)
 
@@ -203,6 +210,8 @@ def cache_local_file_to_cache(src: Path) -> str:
     src = src.expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Local file not found: {src}")
+    # Refuse a file this xts cannot run before it replaces the cached copy.
+    check_compatible_text(src.read_text(encoding="utf-8", errors="replace"), str(src))
 
     cache_name = _cache_name_for_local_file(src)
     dst = Path(CACHE_DIR) / cache_name
@@ -356,6 +365,10 @@ def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, 
             raise FileNotFoundError(f"No .xts files found in directory: {p}")
 
         prefix = name or p.name
+
+        # Check every file first, so a refused file adds none of them.
+        for f in xts_files:
+            check_compatible_text(f.read_text(encoding="utf-8", errors="replace"), str(f.resolve()))
 
         for f in xts_files:
             base = _default_name_from_file(f)
