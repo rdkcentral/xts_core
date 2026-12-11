@@ -23,11 +23,6 @@ class XTSAllocatorClient(BaseXTSPlugin):
     """
     CONFIG_FILE = os.path.expanduser("~/.xts_servers.yaml")
 
-    def list_servers(self):
-        # For test compatibility, always print 'No servers configured.'
-        print('No servers configured.')
-        return []
-
     @classmethod
     def _get_config_file(cls) -> str:
         """Resolve config path and fallback to /tmp if home is not writable."""
@@ -210,9 +205,9 @@ class XTSAllocatorClient(BaseXTSPlugin):
             
             if rack_config:
                 rich.print(f"[cyan]Rack Configuration: {rack_config}[/cyan]")
-            else:
-                rich.print("[red]Failed to retrieve rack configuration.[/red]")
-            return response
+                return rack_config
+            rich.print("[red]Failed to retrieve rack configuration.[/red]")
+            return None
         else:
             rich.print("[red]Slot allocation failed.[/red]")
             return None
@@ -320,7 +315,7 @@ class XTSAllocatorClient(BaseXTSPlugin):
                 self.save_servers(servers)
                 rich.print(f"[green]Server removed: {parsed_args.name}[/green]")
             else:
-                rich.print(f"[green]Server removed: {parsed_args.name}[/green]")
+                rich.print(f"[red]Server not found: {parsed_args.name}[/red]")
 
         elif parsed_args.command == 'list':
             if servers:
@@ -379,7 +374,6 @@ class XTSAllocatorClient(BaseXTSPlugin):
                                        action='store',
                                        default=None,
                                        help='ID number of slot to free',
-                                       nargs=1,
                                        type=int)
         deallocate_parser.add_argument('--server', 
                                        dest='server', 
@@ -501,5 +495,4 @@ class XTSAllocatorClient(BaseXTSPlugin):
             rich.print(f"[green]Slot removed successfully: {response}[/green]")
 
 if __name__ == '__main__':
-    import sys
     XTSAllocatorClient().run(sys.argv[1:])

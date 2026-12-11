@@ -1,7 +1,6 @@
 import os
 import sys
 import pytest
-import requests
 from unittest.mock import patch
 from io import StringIO
 
@@ -27,7 +26,9 @@ def mock_send_request(method, url, data=None):
     return {"error": "Unknown request"}
 
 @pytest.fixture
-def mock_client():
+def mock_client(tmp_path, monkeypatch):
+    # Keep server config in a temp file, never the user's ~/.xts_servers.yaml
+    monkeypatch.setattr(XTSAllocatorClient, 'CONFIG_FILE', str(tmp_path / 'servers.yaml'))
     with patch.object(XTSAllocatorClient, 'send_request', side_effect=mock_send_request):
         yield XTSAllocatorClient()
 
@@ -40,7 +41,7 @@ def test_allocate_slot(mock_client):
     # Test allocation with ID
     args = ['allocate', '--id', '123', '--server', 'http://allocator-server']
     with patch('sys.stdout', new_callable=StringIO) as mock_stdout:
-        with pytest.raises(SystemExit):  # to chatch SystemExit
+        with pytest.raises(SystemExit):  # to catch SystemExit
             fresh_client.run(args)
         output = mock_stdout.getvalue()
         assert "Slot allocated successfully: 12345" in output    
@@ -82,14 +83,34 @@ def test_allocator_add_server(mock_client):
         output = mock_stdout.getvalue()
         assert "Server added: test_allocator" in output
 
+def test_deallocate_sends_scalar_id(mock_client):
+    # --id must reach the server as an int, not a one-element list
+    args = ['deallocate', '--id', '123', '--server', 'http://allocator-server']
+    with patch('sys.stdout', new_callable=StringIO):
+        with pytest.raises(SystemExit):
+            mock_client.run(args)
+    method, url, payload = mock_client.send_request.call_args.args
+    assert payload == {"id": 123}
+
 def test_allocator_remove_server(mock_client):
     # Test removing an allocator server
+    XTSAllocatorClient.save_servers({'test_allocator': {'url': 'http://allocator-server'}})
     args = ['allocator', 'remove', 'test_allocator']
     with patch('sys.stdout', new_callable=StringIO) as mock_stdout:
         with pytest.raises(SystemExit):
             mock_client.run(args)
         output = mock_stdout.getvalue()
         assert "Server removed: test_allocator" in output
+
+def test_allocator_remove_unknown_server(mock_client):
+    # Removing a server that is not configured must not report success
+    args = ['allocator', 'remove', 'no_such_server']
+    with patch('sys.stdout', new_callable=StringIO) as mock_stdout:
+        with pytest.raises(SystemExit):
+            mock_client.run(args)
+        output = mock_stdout.getvalue()
+        assert "Server not found: no_such_server" in output
+        assert "Server removed" not in output
 
 def test_allocator_list_servers(mock_client):
     # Test listing allocator servers (empty configuration)
