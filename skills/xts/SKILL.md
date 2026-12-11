@@ -27,7 +27,7 @@ Install: `uv tool install git+https://github.com/rdkcentral/xts_core.git@2.0.0`.
 
 ## Layout
 
-One `test.xts` per module, beside its code. xts runs files only through aliases, so a run always names its project: use `<repo>-<module>`, unique on the machine. xts caches the file, so after editing run `xts alias refresh <repo>-<module>`. Suites are `core` (L1-L3), `integration` (L4) and `e2e` (L5) where they exist, plus `list`. Levels follow the [Brick Model test strategy](https://github.com/rdkcentral/rdk-halif-aidl/wiki/Whitepaper:-Test-strategy-in-the-Brick-Model-%E2%80%94-a-failure-becomes-a-brick-test).
+One `test.xts` per module, beside its code. xts runs files only through aliases, so a run always names its project: use `<repo>-<module>`, unique on the machine. xts caches the file, so after editing run `xts alias refresh <repo>-<module>`. Suites are `core` (L1-L3), `integration` (L4) and `e2e` (L5) where they exist, plus `list`. They live under the project's alias (`xts <repo>-<module> test core`), not the `xts core` namespace. Levels follow the [Brick Model test strategy](https://github.com/rdkcentral/rdk-halif-aidl/wiki/Whitepaper:-Test-strategy-in-the-Brick-Model-%E2%80%94-a-failure-becomes-a-brick-test).
 
 ## Find the tests, then run them
 
@@ -53,6 +53,10 @@ Arguments after the suite name pass straight to its command, so use the runner's
 ## Running several at once
 
 Run suites as separate processes, outside your own turn, each with its own run directory as above. Put logs, reports, build output and temp files under `$XTS_RUN_DIR`; with it unset, a command writing `$XTS_RUN_DIR/log` writes `/log` and fails. Take ports from the OS, never a fixed number. Start fewer when free cores or memory are low; a suite marked `serial: true` runs alone. Wait for the processes to end without reading their output, then read each exit code and only the failures in its log.
+
+## Frameworks
+
+Check the aliases in `xts --help` for the `xts ut-core`, `xts raft` and `xts allocator` namespaces. Where one is present, use that framework's skill for how to write and run its tests, rather than guessing.
 
 ## Writing a test.xts
 
@@ -83,3 +87,4 @@ Name each test as a sentence of what it checks.
 - A test file belongs to exactly one suite.
 - New suite: add the test files, then the entry, run it to a pass, then `xts validate` the file.
 - A module with no `test.xts`: draft one from its existing tests and ask a person to check it. Never invent tests.
+- A bug found means a missing test: add it to the suite whose `covers` includes the file you fixed. For how to write those tests, see the ut-core and python_raft skills ([ut-core #271](https://github.com/rdkcentral/ut-core/issues/271), [python_raft #245](https://github.com/rdkcentral/python_raft/issues/245)).
