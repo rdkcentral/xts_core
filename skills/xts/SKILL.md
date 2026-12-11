@@ -31,19 +31,28 @@ One `test.xts` per module, beside its code. xts runs files only through aliases,
 
 ## Find the tests, then run them
 
-xts runs a suite's command in the current directory, so `cd` to the module's directory first. Add the alias once, then ask the `list` suite what exists:
+xts runs a suite's command in the current directory, so `cd` to the module's directory first. Every run, one or many, gets its own run directory, made and exported first so the suite's command sees it:
+
+```
+export XTS_RUN_DIR=$(mktemp -d)
+export TMPDIR=$XTS_RUN_DIR/tmp
+mkdir -p "$TMPDIR"
+```
+
+Add the alias once, then ask the `list` suite what exists:
 
 ```
 xts alias add ./test.xts --name <repo>-<module>
-xts <repo>-<module> test list       # each suite with level and covers, then each test
-xts <repo>-<module> test core [test name]
+xts <repo>-<module> test list                              # each suite with level and covers, then each test
+xts <repo>-<module> test core                              # the whole suite
+xts <repo>-<module> test core -k test_handles_empty_input  # one test, by pytest's -k filter
 ```
 
-Run only the tests that cover your change. Check a file with `xts validate test.xts`.
+Arguments after the suite name pass straight to its command, so use the runner's own filter (`-k` for pytest); a bare test name is read as a file path. Run only the tests that cover your change. Check a file with `xts validate test.xts`.
 
 ## Running several at once
 
-Run suites as separate processes, outside your own turn. Give each its own directory, `XTS_RUN_DIR=$(mktemp -d)`, with `TMPDIR=$XTS_RUN_DIR/tmp`, and put logs, reports, build output and temp files under it. Take ports from the OS, never a fixed number. Start fewer when free cores or memory are low; a suite marked `serial: true` runs alone. Wait for the processes to end without reading their output, then read each exit code and only the failures in its log.
+Run suites as separate processes, outside your own turn, each with its own run directory as above. Put logs, reports, build output and temp files under `$XTS_RUN_DIR`; with it unset, a command writing `$XTS_RUN_DIR/log` writes `/log` and fails. Take ports from the OS, never a fixed number. Start fewer when free cores or memory are low; a suite marked `serial: true` runs alone. Wait for the processes to end without reading their output, then read each exit code and only the failures in its log.
 
 ## Writing a test.xts
 
@@ -61,7 +70,7 @@ test:
   list:
     description: "List every suite, then every test"
     command: |
-      grep -E '^  [a-z]+:|level:|covers:' test.xts
+      grep -E '^  [a-z0-9_-]+:$|^    (level|covers):' test.xts
       pytest --collect-only -q tests/test_runners.py
 ```
 
