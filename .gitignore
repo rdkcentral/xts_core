@@ -3,3 +3,6 @@
 *.vscode*
 *build/*
 *.egg*
+docs/build/
+docs/diagrams/*.svg
+docs/puppeteer.json
