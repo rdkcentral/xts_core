@@ -89,6 +89,12 @@ def test_several_unrelated_files_are_still_added_one_each(tmp_path, aliases):
     assert sorted(name for name, _ in xts_alias.add_alias_from_input(str(folder), 'm')) == ['m/a', 'm/b']
 
 
+def test_dot_takes_the_prefix_from_the_folder_name(tmp_path, monkeypatch, aliases):
+    folder = repo(tmp_path, {'a.xts': PRINT_DIR, 'b.xts': PRINT_DIR})
+    monkeypatch.chdir(folder)
+    assert sorted(name for name, _ in xts_alias.add_alias_from_input('.', None)) == ['ut-core/a', 'ut-core/b']
+
+
 def test_a_folder_with_no_xts_file_is_an_error(tmp_path, aliases):
     folder = repo(tmp_path, {'README.md': 'x'})
     with pytest.raises(FileNotFoundError, match='No .xts files'):

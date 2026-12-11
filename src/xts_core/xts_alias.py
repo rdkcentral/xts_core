@@ -410,7 +410,8 @@ def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, 
         if not xts_files:
             raise FileNotFoundError(f"No .xts files found in directory: {p} (or its xts/ folder)")
 
-        prefix = name or p.name
+        # Path('.').name is empty, so name the folder from its full path.
+        prefix = name or p.resolve().name
 
         # Check every file first, so a refused file adds none of them.
         for f in xts_files:
