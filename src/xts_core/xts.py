@@ -391,6 +391,12 @@ class XTS():
 
     def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False):
         resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias)
+        # Commands can use files beside their .xts file (not the cached copy).
+        source_dir = xts_alias.resolve_alias_source_dir(alias)
+        if source_dir:
+            os.environ['XTS_FILE_DIR'] = source_dir
+        else:
+            os.environ.pop('XTS_FILE_DIR', None)
         # load xts config remove alias name from argv before parsing
         self.xts_config = resolved_xts_path
         secrets = []

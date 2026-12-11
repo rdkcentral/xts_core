@@ -330,6 +330,43 @@ def resolve_alias_to_xts_path(alias_name: str) -> str | None:
     return _get_cached_path(alias_info)
 
 
+def _module_file(folder: Path, name: str | None) -> Path | None:
+    """Return the one .xts file a folder stands for, or None.
+
+    A repo keeps its file in its root or in an ``xts/`` folder. With a
+    name, ``<name>.xts`` there is the file; otherwise a folder holding
+    exactly one .xts file stands for it. Several unrelated files return
+    None, and each is added as ``<prefix>/<file>``.
+    """
+    places = (folder, folder / "xts")
+    if name:
+        for place in places:
+            candidate = place / f"{name}.xts"
+            if candidate.is_file():
+                return candidate
+    for place in places:
+        found = sorted(place.glob("*.xts"))
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
+
+
+def resolve_alias_source_dir(alias_name: str) -> str | None:
+    """Return the folder of the local file an alias was added from.
+
+    None when the alias came from a URL or its source file is gone.
+    Commands get it as ``XTS_FILE_DIR`` so they can use files that sit
+    beside their .xts file.
+    """
+    alias_info = load_aliases().get(alias_name)
+    if alias_info is None:
+        return None
+    source = _get_source(alias_info)
+    if _is_url(source) or not os.path.isfile(source) or source == _get_cached_path(alias_info):
+        return None
+    return os.path.dirname(os.path.abspath(source))
+
+
 def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, str]]:
     """
     Add alias(es) from a URL, file path, or directory.
@@ -360,9 +397,18 @@ def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, 
 
     # Directory case
     if p.is_dir():
-        xts_files = sorted(p.glob("*.xts"))
+        single = _module_file(p, name)
+        if single is not None:
+            alias_name = name or _default_name_from_file(single)
+            check_compatible_text(single.read_text(encoding="utf-8", errors="replace"), str(single.resolve()))
+            cached = cache_local_file_to_cache(single)
+            add_alias(alias_name, cached, str(single.resolve()))
+            added.append((alias_name, cached))
+            return added
+
+        xts_files = sorted(p.glob("*.xts")) or sorted((p / "xts").glob("*.xts"))
         if not xts_files:
-            raise FileNotFoundError(f"No .xts files found in directory: {p}")
+            raise FileNotFoundError(f"No .xts files found in directory: {p} (or its xts/ folder)")
 
         prefix = name or p.name
 
@@ -456,6 +502,11 @@ def setup_alias_parser(parser:XTSArgumentParser):
                              metavar='URI',
                              default=None,
                              help='URI of xts file to add.')
+    add_parser.add_argument('source',
+                             nargs='?',
+                             metavar='SOURCE',
+                             help='With two arguments, the first is the alias name '
+                                  'and this is the file, folder or URL (xts 2.0 form).')
     add_parser.add_argument('--name',
                               action='store',
                               help='Name to use for alias')
@@ -470,9 +521,12 @@ def run_alias_builtin(alias_parser) -> int:
       xts alias remove <name>
       xts alias refresh <name>
       xts alias add <path|url|dir> [--name <name>]
+      xts alias add <name> <path|url|dir>
 
     Notes:
-    - For directories, all *.xts files are added.
+    - A directory holding one .xts file (in it or its xts/ folder), or
+      <name>.xts there, adds that file as <name>; otherwise every *.xts
+      file is added as <prefix>/<file>.
     """
     if len(sys.argv) < 3:
         alias_parser.print_help()
@@ -508,6 +562,10 @@ def run_alias_builtin(alias_parser) -> int:
             if not input_value:
                 alias_parser.print_help()
                 return 2
+            if args_dict.get('source'):
+                if args_dict.get('name'):
+                    alias_parser.error('give the name once: "add <name> <source>" or "add <source> --name <name>"')
+                args_dict['name'], input_value = input_value, args_dict['source']
 
             try:
                 added = add_alias_from_input(input_value, args_dict.get('name',None))
