@@ -14,10 +14,7 @@ import os
 import sys
 import json
 import pytest
-from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock, call
-from io import StringIO
-import tempfile
+from unittest.mock import Mock, patch
 import yaml
 
 # Add src to path for imports
@@ -110,10 +107,10 @@ class TestConfigurationLoading:
     
     def test_load_config_from_file(self, xts_config_file):
         """Test loading config from file path."""
-        xts = XTS()
+        XTS()
         
         # Mock the YamlRunner to avoid actual execution
-        with patch('xts_core.xts.YamlRunner') as mock_runner:
+        with patch('xts_core.xts.YamlRunner'):
             # This would normally load and execute
             # We're testing the loading part
             config_path = str(xts_config_file)
@@ -127,7 +124,7 @@ class TestConfigurationLoading:
     
     def test_load_config_missing_file(self, tmp_path):
         """Test loading non-existent config file."""
-        xts = XTS()
+        XTS()
         missing_file = tmp_path / "missing.xts"
         
         # Should handle missing file gracefully
@@ -147,7 +144,7 @@ class TestConfigurationLoading:
         with open(aliases_file, 'w') as f:
             json.dump(aliases, f)
         
-        xts = XTS()
+        XTS()
         
         # Test that cache file can be loaded
         with open(cache_file, 'r') as f:
@@ -170,13 +167,10 @@ class TestAliasCommands:
     
     def test_alias_add_local_file(self, temp_config_dir, xts_config_file):
         """Test 'xts alias add' with local file."""
-        xts = XTS()
+        XTS()
         
         # Mock xts_alias functions
         with patch('xts_core.xts.xts_alias.add_alias') as mock_add:
-            # Simulate running: xts alias add myalias test.xts
-            args = ['alias', 'add', 'myalias', str(xts_config_file)]
-            
             # This would normally be handled by argparse
             # We're testing the alias module integration
             mock_add.assert_not_called()  # Not called yet
@@ -264,7 +258,7 @@ class TestCommandExecution:
     
     def test_execute_simple_command(self, xts_config_file):
         """Test executing a simple command."""
-        xts = XTS()
+        XTS()
         
         # Mock YamlRunner execution
         with patch('xts_core.xts.YamlRunner') as mock_runner_class:
@@ -278,7 +272,7 @@ class TestCommandExecution:
     
     def test_execute_command_with_args(self, xts_config_file):
         """Test executing command with arguments."""
-        xts = XTS()
+        XTS()
         
         # Load config to verify argument structure
         with open(xts_config_file, 'r') as f:
@@ -312,7 +306,7 @@ class TestCommandExecution:
     
     def test_command_execution_error_handling(self):
         """Test command execution handles errors."""
-        xts = XTS()
+        XTS()
         
         # Mock YamlRunner that raises an error
         with patch('xts_core.xts.YamlRunner') as mock_runner_class:
@@ -367,7 +361,7 @@ class TestArgumentParsing:
     
     def test_parse_basic_command(self, xts_config_file):
         """Test parsing basic command arguments."""
-        xts = XTS()
+        XTS()
         
         # Load config to see what arguments it defines
         with open(xts_config_file, 'r') as f:

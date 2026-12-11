@@ -7,11 +7,9 @@ Covers lines 241-268 (remote URL handling).
 
 import os
 import sys
-import json
 import pytest
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
-import tempfile
+from unittest.mock import Mock, patch
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../src'))
@@ -372,7 +370,7 @@ class TestRefreshRemoteAlias:
         # Get initial cache
         aliases = xts_alias.list_aliases()
         cache_path = Path(aliases['test_refresh'])
-        initial_content = cache_path.read_text()
+        assert '# Updated' not in cache_path.read_text()
         
         # Mock updated content
         updated_content = sample_xts_content + "\n# Updated"

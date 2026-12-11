@@ -10,12 +10,9 @@ Tests cover:
 - Best practices checking
 """
 
-import os
 import json
-import tempfile
 import pytest
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -391,7 +388,7 @@ class TestValidateCommand:
         """Test validate_command with JSON output."""
         xts_file = temp_xts_file(valid_xts_content)
         
-        exit_code = validate_command(xts_file, verbose=False, json_output=True)
+        validate_command(xts_file, verbose=False, json_output=True)
         
         captured = capsys.readouterr()
         # Should output valid JSON
@@ -404,7 +401,7 @@ class TestValidateCommand:
         """Test validate_command with verbose output."""
         xts_file = temp_xts_file(valid_xts_content)
         
-        exit_code = validate_command(xts_file, verbose=True, json_output=False)
+        validate_command(xts_file, verbose=True, json_output=False)
         
         captured = capsys.readouterr()
         # Should have more detailed output
@@ -429,7 +426,7 @@ class TestErrorFormatting:
         xts_file = temp_xts_file(content)
         
         with pytest.raises(SystemExit) as exc_info:
-            exit_code = validate_command(xts_file, verbose=False, json_output=False)
+            validate_command(xts_file, verbose=False, json_output=False)
         captured = capsys.readouterr()
         
         assert exc_info.value.code == 1
@@ -448,7 +445,7 @@ class TestErrorFormatting:
 """
         xts_file = temp_xts_file(content)
         
-        exit_code = validate_command(xts_file, verbose=False, json_output=False)
+        validate_command(xts_file, verbose=False, json_output=False)
         captured = capsys.readouterr()
         
         # Valid file but might have warnings
@@ -471,7 +468,7 @@ class TestErrorFormatting:
         """Test JSON output is properly formatted."""
         xts_file = temp_xts_file(valid_xts_content)
         
-        exit_code = validate_command(xts_file, verbose=False, json_output=True)
+        validate_command(xts_file, verbose=False, json_output=True)
         captured = capsys.readouterr()
         
         # Should be valid JSON
@@ -509,7 +506,7 @@ class TestErrorFormatting:
         """Test verbose output shows file path."""
         xts_file = temp_xts_file(valid_xts_content)
         
-        exit_code = validate_command(xts_file, verbose=True, json_output=False)
+        validate_command(xts_file, verbose=True, json_output=False)
         captured = capsys.readouterr()
         
         assert xts_file in captured.out
@@ -527,7 +524,7 @@ functions:
         xts_file = temp_xts_file(content)
         
         with pytest.raises(SystemExit) as exc_info:
-            exit_code = validate_command(xts_file, verbose=False, json_output=False)
+            validate_command(xts_file, verbose=False, json_output=False)
         captured = capsys.readouterr()
         
         # Should show errors

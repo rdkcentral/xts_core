@@ -14,10 +14,8 @@ import os
 import sys
 import json
 import pytest
-import signal
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock, call, mock_open
-from io import StringIO
+from unittest.mock import patch
 import yaml
 
 # Add src to path
@@ -166,7 +164,7 @@ class TestInteractivePrompts:
     def test_prompt_command_name(self, mock_input, tmp_path):
         """Test prompting for command name."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         # Mock the internal prompt method if it exists
         # This tests that the wizard can handle input
@@ -177,7 +175,7 @@ class TestInteractivePrompts:
     def test_prompt_command(self, mock_input, tmp_path):
         """Test prompting for command string."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         result = mock_input("Enter command: ")
         assert result == 'echo "Hello"'
@@ -186,7 +184,7 @@ class TestInteractivePrompts:
     def test_prompt_description(self, mock_input, tmp_path):
         """Test prompting for description."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         result = mock_input("Enter description: ")
         assert result == 'This is a test command'
@@ -195,7 +193,7 @@ class TestInteractivePrompts:
     def test_prompt_arguments(self, mock_input, tmp_path):
         """Test prompting for command arguments."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         # Simulate adding an argument
         arg_name = mock_input("Enter argument name: ")
@@ -265,7 +263,7 @@ class TestCreateWorkflow:
     def test_create_user_quit(self, mock_input, tmp_path):
         """Test user quitting create workflow."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         # User quits - simulate by checking input
         response = mock_input("Continue? ")
@@ -332,7 +330,7 @@ class TestSignalHandling:
     def test_setup_signal_handler(self, mock_signal, tmp_path):
         """Test signal handler setup."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         # If wizard sets up signal handlers, verify it's possible
         # We can't easily test the actual handler without triggering it
@@ -347,7 +345,7 @@ class TestValidationIntegration:
         from xts_core.xts_validator import XTSValidator
         
         filepath = str(temp_wizard_dir / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         validator = XTSValidator()
         
         # Create valid config
@@ -405,7 +403,7 @@ class TestResumeWorkflow:
     def test_resume_from_saved_state(self, temp_wizard_dir, sample_wizard_state):
         """Test resuming wizard from saved state."""
         filepath = str(temp_wizard_dir / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         state_file = f"{filepath}.xts-wizard-state"
         
         # Create state data matching WizardState structure
@@ -462,7 +460,7 @@ class TestFunctionDefinitions:
         # Simulate adding function
         func_name = mock_input("Enter function name: ")
         func_command = mock_input("Enter function command: ")
-        add_more = mock_input("Add another function? (y/n): ")
+        mock_input("Add another function? (y/n): ")
         
         # Add to state config
         if 'functions' not in wizard.state.config:
@@ -521,7 +519,7 @@ class TestEnvironmentAndOptions:
         # Simulate adding env var
         var_name = mock_input("Enter variable name: ")
         var_value = mock_input("Enter variable value: ")
-        add_more = mock_input("Add another variable? (y/n): ")
+        mock_input("Add another variable? (y/n): ")
         
         if 'environment' not in wizard.state.config:
             wizard.state.config['environment'] = {}
@@ -576,7 +574,7 @@ class TestErrorHandling:
     def test_keyboard_interrupt_handling(self, mock_input, tmp_path):
         """Test handling keyboard interrupt (CTRL-C)."""
         filepath = str(tmp_path / "test.xts")
-        wizard = XTSWizard(filepath)
+        XTSWizard(filepath)
         
         # Should raise KeyboardInterrupt
         with pytest.raises(KeyboardInterrupt):

@@ -7,17 +7,16 @@ and full workflow execution paths that were previously untested.
 
 import os
 import sys
-import json
 import pytest
 import signal
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock, call, mock_open
+from unittest.mock import patch
 import yaml
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../src'))
 
-from xts_core.xts_wizard import XTSWizard, WizardState
+from xts_core.xts_wizard import XTSWizard
 
 
 class TestWizardRun:

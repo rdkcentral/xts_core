@@ -11,10 +11,8 @@ Tests cover:
 """
 
 import sys
-import tempfile
 import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
@@ -25,7 +23,6 @@ from xts_core.standard_functions import (
 )
 from xts_core.xts_validator import XTSValidator
 from xts_core.xts import XTS
-from xts_core.plugins.xts_tools_plugin import XTSToolsPlugin
 
 
 EXPECTED_FUNCTIONS = [
