@@ -26,7 +26,8 @@
 #   xts xts_core-docs docs build
 # Needs Node.js (npx) and Chrome. Chrome is taken from $CHROME_PATH, else
 # /usr/bin/google-chrome; docs/puppeteer.json is written from it on each run.
-# Output: docs/diagrams/*.svg and docs/build/<deck>.pdf / .pptx (not committed).
+# Output: docs/diagrams/*.svg (committed, so GitHub shows the decks) and
+# docs/build/<deck>.pdf / .pptx (not committed).
 
 docs:
   description: Build the documentation (diagrams, PDF and PPTX decks)
@@ -36,7 +37,7 @@ docs:
       cd "$(git rev-parse --show-toplevel)" || exit 1
       printf '{"executablePath": "%s"}\n' "${CHROME_PATH:-/usr/bin/google-chrome}" > docs/puppeteer.json
       for f in docs/diagrams/*.mmd; do
-        npx -y @mermaid-js/mermaid-cli@11 -q -p docs/puppeteer.json -i "$f" -o "${f%.mmd}.svg" || exit 1
+        npx -y @mermaid-js/mermaid-cli@11 -q -p docs/puppeteer.json -c docs/mermaid.json -i "$f" -o "${f%.mmd}.svg" || exit 1
       done
   pdf:
     description: Build each docs/presentation deck to docs/build/<deck>.pdf and .pptx
