@@ -1,0 +1,460 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/rdkcentral/xts_core/develop/src/xts_core/schema/xts-1.json",
+  "$comment": "Copyright 2026 RDK Management. Licensed under the Apache License, Version 2.0. Schema xts/1: files that declare 'schema: xts/1' and legacy files that declare no schema.",
+  "title": "XTS command file (schema xts/1)",
+  "description": "An .xts file. Groups and commands are maps; a map with a 'command' key is a command. Keys xts does not own are metadata and ignored at run time.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/description"
+      }
+    },
+    "safety": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/safety"
+      }
+    },
+    "credentials": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/credentials"
+      }
+    },
+    "env": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/env"
+      }
+    },
+    "env_file": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/envFile"
+      }
+    },
+    "schema": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/schemaField"
+      }
+    },
+    "requires": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/requires"
+      }
+    },
+    "command": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/commandValue"
+      }
+    }
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/child"
+  },
+  "$defs": {
+    "containsCommand": {
+      "description": "A map that is, or holds somewhere below it, a command.",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "not": {
+            "additionalProperties": {
+              "not": {
+                "$ref": "#/$defs/containsCommand"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "child": {
+      "if": {
+        "$ref": "#/$defs/containsCommand"
+      },
+      "then": {
+        "$ref": "#/$defs/node"
+      },
+      "else": {
+        "$ref": "#/$defs/metadata"
+      }
+    },
+    "metadata": {
+      "description": "Any value. A list may not hold command definitions.",
+      "if": {
+        "type": "array"
+      },
+      "then": {
+        "items": {
+          "not": {
+            "type": "object",
+            "required": [
+              "command"
+            ]
+          }
+        }
+      }
+    },
+    "node": {
+      "if": {
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/commandNode"
+      },
+      "else": {
+        "$ref": "#/$defs/groupNode"
+      }
+    },
+    "groupNode": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "if": {
+            "$ref": "#/$defs/containsCommand"
+          },
+          "then": {
+            "$ref": "#/$defs/node"
+          },
+          "else": {
+            "$ref": "#/$defs/description"
+          }
+        },
+        "safety": {
+          "if": {
+            "$ref": "#/$defs/containsCommand"
+          },
+          "then": {
+            "$ref": "#/$defs/node"
+          },
+          "else": {
+            "$ref": "#/$defs/safety"
+          }
+        },
+        "credentials": {
+          "if": {
+            "$ref": "#/$defs/containsCommand"
+          },
+          "then": {
+            "$ref": "#/$defs/node"
+          },
+          "else": {
+            "$ref": "#/$defs/credentials"
+          }
+        },
+        "env": {
+          "if": {
+            "$ref": "#/$defs/containsCommand"
+          },
+          "then": {
+            "$ref": "#/$defs/node"
+          },
+          "else": {
+            "$ref": "#/$defs/env"
+          }
+        },
+        "env_file": {
+          "if": {
+            "$ref": "#/$defs/containsCommand"
+          },
+          "then": {
+            "$ref": "#/$defs/node"
+          },
+          "else": {
+            "$ref": "#/$defs/envFile"
+          }
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/child"
+      }
+    },
+    "commandNode": {
+      "type": "object",
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/commandValue"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "safety": {
+          "$ref": "#/$defs/safety"
+        },
+        "inputs": {
+          "$ref": "#/$defs/inputs"
+        },
+        "timeout": {
+          "$ref": "#/$defs/timeout"
+        },
+        "env": {
+          "$ref": "#/$defs/env"
+        },
+        "env_file": {
+          "$ref": "#/$defs/envFile"
+        },
+        "exports": {
+          "$ref": "#/$defs/exports"
+        },
+        "credentials": {
+          "$ref": "#/$defs/credentials"
+        }
+      },
+      "additionalProperties": true
+    },
+    "schemaField": {
+      "description": "The schema this file is written in.",
+      "const": "xts/1"
+    },
+    "requires": {
+      "type": "object",
+      "properties": {
+        "xts": {
+          "type": "string",
+          "pattern": "^\\s*(>=|<=|==|!=|>|<)?\\s*[0-9]+(\\.[0-9]+){0,2}\\s*(,\\s*(>=|<=|==|!=|>|<)?\\s*[0-9]+(\\.[0-9]+){0,2}\\s*)*$",
+          "description": "Version of xts this file needs, e.g. \">=2.1\"."
+        },
+        "python": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional Python packages a feature of this file needs."
+        }
+      }
+    },
+    "commandValue": {
+      "description": "A shell command, or a list run in order.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "passthrough": {
+          "type": "boolean"
+        }
+      }
+    },
+    "safety": {
+      "enum": [
+        "safe",
+        "destructive"
+      ],
+      "description": "destructive commands ask for confirmation unless --yes is given."
+    },
+    "envName": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "env": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/envName"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "envFile": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "exports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/envName"
+      }
+    },
+    "timeout": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "path"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "help": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "credentials": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/envName"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "#/$defs/credential"
+          }
+        ]
+      }
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "enum": [
+            "env",
+            "file",
+            "keyring"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "var": {
+          "$ref": "#/$defs/envName"
+        },
+        "service": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "required": [
+          "from"
+        ],
+        "properties": {
+          "from": {
+            "const": "file"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
