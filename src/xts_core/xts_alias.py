@@ -35,10 +35,8 @@ Features:
 import os
 import hashlib
 import json
-import time
 import shutil
 import tempfile
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
@@ -50,7 +48,7 @@ except ImportError:
 
 try:
     from . import utils
-except:
+except ImportError:
     from xts_core import utils
 
 
@@ -214,7 +212,6 @@ def fetch_remote_file(url: str, cache_path: str, proxy_config: Optional[Dict] = 
     try:
         # Setup proxy if configured
         proxies = None
-        auth = None
         
         if proxy_config:
             proxy_url = proxy_config.get('proxy')
@@ -354,7 +351,6 @@ def check_for_updates(alias_name: str, metadata: Dict) -> Tuple[bool, str]:
     Returns:
         Tuple of (has_update, status_message)
     """
-    source = metadata.get("source")
     source_type = metadata.get("source_type")
     
     if source_type == "remote":
@@ -819,7 +815,8 @@ def remove_alias(name: str):
     if os.path.exists(cache_path):
         try:
             os.remove(cache_path)
-        except Exception:
+        except OSError:
+            # Cache file is disposable; still remove the alias entry below.
             pass
     
     # Remove from aliases

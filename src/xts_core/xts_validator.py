@@ -48,7 +48,7 @@ except ImportError:
 
 try:
     from .utils import error, warning, success, info
-except:
+except ImportError:
     from xts_core.utils import error, warning, success, info
 
 
@@ -269,7 +269,7 @@ class XTSValidator:
                     if isinstance(arg, dict) and arg.get('name')
                 }
             
-            # Check each placeholder
+                # Check each placeholder
                 for placeholder in placeholders:
                     if placeholder not in arg_names and placeholder not in func_names:
                         errors.append(
@@ -277,7 +277,7 @@ class XTSValidator:
                             f"(not in args or functions)"
                         )
             
-            # Check formatter
+                # Check formatter
                 if 'formatter' in cmd_def and isinstance(cmd_def['formatter'], str):
                     formatter = cmd_def['formatter']
                     formatter_placeholders = re.findall(r'\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}', formatter)
@@ -295,16 +295,16 @@ class XTSValidator:
             if not isinstance(top_def, dict):
                 continue
             for cmd_name, cmd_def in self._iter_command_nodes(top_def, top_name):
-            # Check for description
+                # Check for description
                 if 'description' not in cmd_def:
                     warnings.append(f"Command '{cmd_name}' missing description")
             
-            # Check arg descriptions
+                # Check arg descriptions
                 for arg in cmd_def.get('args', []):
                     if isinstance(arg, dict) and 'description' not in arg and 'name' in arg:
                         warnings.append(f"Command '{cmd_name}': Arg '{arg['name']}' missing description")
             
-            # Check for very long commands
+                # Check for very long commands
                 command_str = self._command_to_text(cmd_def.get('command', ''))
                 if len(command_str) > 500:
                     warnings.append(
@@ -312,7 +312,7 @@ class XTSValidator:
                         "consider using a script file"
                     )
             
-            # Check for inline python without python3
+                # Check for inline python without python3
                 if 'python -c' in command_str and 'python3 -c' not in command_str:
                     warnings.append(f"Command '{cmd_name}': Use 'python3' instead of 'python' for compatibility")
 

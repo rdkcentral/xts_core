@@ -2,12 +2,6 @@ import os
 import hashlib
 import json
 import requests
-import glob
-
-try:
-    from . import utils
-except:
-    from xts_core import utils
 
 CACHE_DIR = os.path.expanduser("~/.xts/cache")
 ALIAS_FILE = os.path.expanduser("~/.xts/aliases.json")

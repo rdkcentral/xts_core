@@ -60,12 +60,12 @@ __version__ = "2.0.0"
 
 try:
     from . import utils as xts_utils
-except:
+except ImportError:
     from xts_core import utils as xts_utils
 
 try:
     from . import xts_alias
-except:
+except ImportError:
     from xts_core import xts_alias
 
 
@@ -256,7 +256,7 @@ class XTS():
             except PermissionError:
                 error(f'Could not read xts config: {config}')
                 raise SystemExit(1)
-            except yaml.scanner.ScannerError as e:
+            except yaml.scanner.ScannerError:
                 error(f'The xts file is incorrectly formatted: {config}')
                 raise SystemExit(1)
         else:
@@ -285,7 +285,7 @@ class XTS():
             try:
                 with open(xts_alias.get_alias_file_path()) as f:
                     alias_config = json.load(f)
-            except:
+            except (OSError, ValueError):
                 alias_config = {}
             for alias_name in sorted(aliases.keys()):
                 alias_path = alias_config.get(alias_name, "")
@@ -554,7 +554,7 @@ class XTS():
         refresh_parser.add_argument('name', help='Alias name to refresh, or "all" for all aliases')
 
         # alias clean
-        clean_parser = alias_subparsers.add_parser('clean', help='Find and remove broken aliases', formatter_class=RichHelpFormatter)
+        alias_subparsers.add_parser('clean', help='Find and remove broken aliases', formatter_class=RichHelpFormatter)
     
     def _add_proxy_subcommands(self, subparsers):
         """

@@ -27,7 +27,6 @@ Scans repositories for build systems, test frameworks, and common workflows,
 then generates AI prompts or directly creates XTS files.
 """
 
-import os
 import re
 import json
 import argparse
@@ -72,12 +71,10 @@ class RepoAnalyzer:
         }
         
     def __del__(self):
-        """Cleanup temporary directory if created."""
-        if self.temp_dir and os.path.exists(self.temp_dir):
-            try:
-                shutil.rmtree(self.temp_dir)
-            except Exception:
-                pass
+        """Remove the temporary clone directory, if one was made."""
+        if self.temp_dir:
+            # Best effort: errors during interpreter teardown are not actionable.
+            shutil.rmtree(self.temp_dir, ignore_errors=True)
     
     def _is_url(self, path: str) -> bool:
         """Check if path is an HTTP/HTTPS URL."""
@@ -320,6 +317,7 @@ class RepoAnalyzer:
                         self.findings['scripts'] = data['scripts']
                         self.findings['package_manager'] = 'npm'
             except json.JSONDecodeError:
+                # Malformed package.json: skip npm script detection.
                 pass
         
         # pyproject.toml (poetry/python)
@@ -331,7 +329,8 @@ class RepoAnalyzer:
                     # Basic TOML parsing for scripts section
                     if '[tool.poetry.scripts]' in content:
                         self.findings['package_manager'] = 'poetry'
-            except Exception:
+            except OSError:
+                # Unreadable pyproject.toml: skip poetry detection.
                 pass
     
     def _parse_makefile(self):
