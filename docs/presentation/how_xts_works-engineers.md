@@ -38,6 +38,31 @@ Commands, aliases, the runner, and the planned agent stack
 
 ---
 
+# What is it?
+
+- xts runs named commands from a `.xts` file: build, test, deploy, whatever a project needs
+- Each framework brings its own `.xts` file: ut-core, raft, the allocator
+- People, CI and AI agents all run the same commands the same way
+
+<!--
+One line to remember: xts is the one front door to testing. It doesn't test anything itself; it runs the commands each framework publishes.
+-->
+
+---
+
+# The big picture of testing
+
+![w:1150](../diagrams/big-picture.svg)
+
+- Highlighted: xts, the one command runner every part of testing goes through
+- Dashed: planned, with its ticket
+
+<!--
+Everything on this picture is reached through xts. The rest of this talk opens up the highlighted box.
+-->
+
+---
+
 <!-- _class: diagram -->
 
 # xts in one picture
