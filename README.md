@@ -187,6 +187,7 @@ run:
 The repository ships an agent skill, [skills/xts/SKILL.md](skills/xts/SKILL.md), that teaches AI coding agents how to find, run and write `.xts` test suites. To install it, copy the `skills/xts` folder into `~/.claude/skills/` or `~/.agents/skills/`, or into a repository's `.agents/skills/`:
 
 ```bash
+mkdir -p ~/.agents/skills
 cp -r skills/xts ~/.agents/skills/
 ```
 
