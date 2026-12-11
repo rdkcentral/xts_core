@@ -539,6 +539,7 @@ def test_credential_from_file_is_injected(tmp_path, monkeypatch, aliases, capfd)
 
 
 def test_credential_secret_masked_in_xts_errors(tmp_path, monkeypatch, aliases, capfd):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('XTS_TEST_TOKEN', 'zzsecretzz')
     path = write(tmp_path, CREDS.replace('show:', 'show:\n    params: {passthrough: true}'))
     run_alias(monkeypatch, aliases, path, ['run', 'show', 'zzsecretzz'])
