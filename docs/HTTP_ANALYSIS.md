@@ -279,41 +279,24 @@ export HTTPS_PROXY="https://proxy.example.com:8080"
 xts analyze https://github.com/user/repo
 ```
 
-#### Option 2: Per-Alias Proxy Configuration
+#### Option 2: Named Proxy per Alias (disabled)
 
-Configure proxy when adding a remote alias:
+> **Note:** The `xts proxy` command group is disabled in this version
+> (see the README). The workflow below describes the design for when it
+> is re-enabled; until then, use Option 1.
 
-```bash
-# Basic proxy
-xts alias add sky http://server:5000/xts_allocator.xts \
-    --proxy proxy.example.com:8080
-
-# With authentication
-xts alias add sky http://server:5000/xts_allocator.xts \
-    --proxy proxy.example.com:8080 \
-    --proxy-username myuser \
-    --proxy-password mypass
-```
-
-**Features:**
-- Proxy settings are saved with the alias
-- Used automatically for updates and refreshes
-- Password is not stored in metadata (re-enter on refresh if needed)
-- Supports HTTP and HTTPS proxies
-
-**Example:**
+Proxies are defined once by name and referenced when adding an alias:
 
 ```bash
-# Add alias through corporate proxy
-xts alias add allocator http://internal-server:5000/allocator.xts \
-    --proxy corporate-proxy:3128 \
-    --proxy-username employee123 \
-    --proxy-password secret
+# Define a proxy (optionally with authentication)
+xts proxy add corp-proxy proxy.example.com:8080 --type http \
+    --username myuser --password mypass
 
-# Alias automatically uses proxy for all operations
-xts alias list --check    # Uses proxy to check for updates
-xts alias refresh allocator  # Uses proxy to refresh
+# Use the proxy with a remote alias
+xts alias add sky http://server:5000/xts_allocator.xts --proxy corp-proxy
 ```
+
+See [PROXY_FEATURE.md](PROXY_FEATURE.md) for the full design.
 
 ## Troubleshooting
 

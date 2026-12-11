@@ -1,5 +1,9 @@
 # Proxy Support for Remote Aliases
 
+> **Note:** Proxy support is disabled in this version: the `xts proxy`
+> command group is not registered (see the README). This document
+> describes the design for when it is re-enabled.
+
 ## Overview
 
 XTS now supports HTTP/HTTPS proxy configuration for remote aliases. This feature is essential for users working in corporate environments or behind firewalls where direct internet access is restricted.
