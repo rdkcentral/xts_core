@@ -117,31 +117,3 @@ def test_a_url_alias_gets_no_file_dir(tmp_path, monkeypatch, aliases):
     monkeypatch.setenv('XTS_FILE_DIR', '/stale')
     run_xts(monkeypatch, ['remote', 'run', 'where'])
     assert 'XTS_FILE_DIR' not in os.environ
-
-
-def test_alias_name_then_dot_adds_the_current_folder(tmp_path, monkeypatch, aliases):
-    folder = repo(tmp_path, {'ut.xts': PRINT_DIR})
-    monkeypatch.chdir(folder)
-    assert run_xts(monkeypatch, ['alias', 'ut', '.']) == 0
-    assert list(xts_alias.load_aliases()) == ['ut']
-
-
-def test_alias_name_then_file_adds_that_file(tmp_path, monkeypatch, aliases):
-    folder = repo(tmp_path, {'tools/raft.xts': PRINT_DIR})
-    assert run_xts(monkeypatch, ['alias', 'raft', str(folder / 'tools' / 'raft.xts')]) == 0
-    assert xts_alias._get_source(xts_alias.load_aliases()['raft']) == str(folder / 'tools' / 'raft.xts')
-
-
-def test_alias_with_one_location_names_it_from_the_file(tmp_path, monkeypatch, aliases):
-    folder = repo(tmp_path, {'ut.xts': PRINT_DIR})
-    assert run_xts(monkeypatch, ['alias', str(folder / 'ut.xts')]) == 0
-    assert list(xts_alias.load_aliases()) == ['ut']
-
-
-def test_alias_subcommands_still_work(tmp_path, monkeypatch, aliases, capsys):
-    folder = repo(tmp_path, {'ut.xts': PRINT_DIR})
-    run_xts(monkeypatch, ['alias', 'ut', str(folder)])
-    assert run_xts(monkeypatch, ['alias', 'list']) == 0
-    assert 'ut' in capsys.readouterr().out
-    assert run_xts(monkeypatch, ['alias', 'remove', 'ut']) == 0
-    assert xts_alias.load_aliases() == {}

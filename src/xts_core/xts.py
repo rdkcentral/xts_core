@@ -237,7 +237,7 @@ class XTS():
                                             add_help=False)
 
         alias_parser = first_arg_subparsers.add_parser('alias',
-                                                        help='Add a module: xts alias <name> <.xts file, folder or .>; also list, remove, refresh')
+                                                        help='Manage aliases (add, list, remove)')
         xts_alias.setup_alias_parser(alias_parser)
 
         validate_parser = first_arg_subparsers.add_parser(
@@ -448,10 +448,6 @@ class XTS():
         if len(sys.argv) <= 1:
             parser.print_help()
             raise SystemExit(0)
-        # xts alias <module name> <location> is short for xts alias add ...
-        if (len(sys.argv) > 2 and sys.argv[1] == 'alias'
-                and sys.argv[2] not in xts_alias.ALIAS_ACTIONS and not sys.argv[2].startswith('-')):
-            sys.argv.insert(2, 'add')
         args, remaining_args = parser.parse_known_args()
         args = vars(args)
         alias_name = args.get('alias_name')

@@ -88,10 +88,10 @@ All XTS usage is now via **aliases**. You must add an alias for each .xts file (
   # or
   xts alias add https://example.com/yourfile.xts [--name myalias]
   ```
-- **The usual form: `xts alias <module name> <location>`**, where the location is a `.xts` file, a folder, `.` for the current folder, or a URL:
+- **From a repo folder (one alias for the repo's own file):**
   ```sh
   cd ut-core
-  xts alias ut .
+  xts alias add ut .
   # the same as: xts alias add . --name ut
   ```
   The folder's file is `<name>.xts`, or its only `.xts` file, in the folder or its `xts/` folder. Commands from a file added from disk get `XTS_FILE_DIR`, the folder the file came from, so they can run scripts kept beside it with nothing installed.

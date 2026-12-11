@@ -480,12 +480,7 @@ def refresh_alias(alias_name: str) -> tuple[str, str]:
         add_alias(alias_name, cached, source)
         return (alias_name, cached)
 
-ALIAS_ACTIONS = ('list', 'remove', 'rm', 'refresh', 'add')
-
-
 def setup_alias_parser(parser:XTSArgumentParser):
-    parser.usage = ('xts alias <module name> <.xts file, folder, "." or URL>\n'
-                    '       xts alias {list,remove,refresh,add} ...')
     subparsers = parser.add_subparsers(dest='alias_action')
     list_parser = subparsers.add_parser('list',
                                         help='List all aliases.')
@@ -521,7 +516,6 @@ def run_alias_builtin(alias_parser) -> int:
     Built-in alias CLI.
 
     Supported:
-      xts alias <module name> <.xts file | folder | . | URL>
       xts alias list
       xts alias help
       xts alias remove <name>
@@ -537,12 +531,7 @@ def run_alias_builtin(alias_parser) -> int:
     if len(sys.argv) < 3:
         alias_parser.print_help()
         raise SystemExit(0)
-    argv = sys.argv[2:]
-    # The main form: xts alias <module name> <location>, where the location
-    # is a .xts file, a folder ("." for this one) or a URL.
-    if argv[0] not in ALIAS_ACTIONS and not argv[0].startswith('-'):
-        argv = ['add'] + argv
-    args_dict = vars(alias_parser.parse_args(argv))
+    args_dict = vars(alias_parser.parse_args(sys.argv[2:]))
     action = args_dict.get('alias_action')
     match action:
         case 'list':
