@@ -14,6 +14,12 @@ dependencies = [
     "yaml_runner @ git+https://github.com/rdkcentral/yaml_runner.git@2.2.0",
     "argparse_completion @ git+https://github.com/rdkcentral/argparse_completion.git@1.0.0"
 ]
+
+[project.optional-dependencies]
+# Optional, install-on-use packages; xts runs without them.
+schema = ["jsonschema>=4.17.0"]
+keyring = ["keyring>=24.0"]
+
 [tool.setuptools.packages.find]
 include = ["xts_core*"]
 where = ["src"]
@@ -22,7 +28,7 @@ namespaces = false
 # --- Include non-Python files ---
 [tool.setuptools.package-data]
 # If your data folder is *inside* xts_core, use this:
-xts_core = ["data/**/*"]
+xts_core = ["data/**/*", "schema/*.json"]
 
 # --- Include data outside packages ---
 [tool.setuptools]
