@@ -58,4 +58,4 @@ Run an alias with `xts <alias> <group> <command>`. See [examples/hello_world.xts
 
 ## Branches and issues
 
-Every change needs an issue in [xts_core/issues](https://github.com/rdkcentral/xts_core/issues). Name the branch `feature/ghN_synopsis`, where `N` is the issue number and `synopsis` is a short reason for the branch, then open a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Every change needs an issue in [xts_core/issues](https://github.com/rdkcentral/xts_core/issues). Branch from `develop` as `feature/<issue>-<synopsis>` (`bugfix/<issue>-<synopsis>` for a bug), where `<issue>` is the issue number and `<synopsis>` a short reason for the branch, then open a pull request against `develop`. See [CONTRIBUTING.md](CONTRIBUTING.md).
