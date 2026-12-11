@@ -135,7 +135,15 @@ Use the built-in validator to check YAML syntax for an `.xts` file without runni
 xts validate /path/to/file.xts
 ```
 
-This command reports syntax errors clearly and exits with code `0` for valid files or `1` for invalid files.
+It checks the YAML, the structure and every key xts owns, prints the schema the file is read as, and warns about keys newer than the file's `requires`. It exits `0` for valid files and `1` for invalid ones.
+
+### Migrate an .xts File
+
+`xts migrate` rewrites a file to the newest schema. It shows a diff first and writes only after you confirm, or with `--yes`; `--dry-run` shows the diff and writes nothing.
+
+```sh
+xts migrate /path/to/file.xts
+```
 ### Interactive Demo
 
 A new interactive demo command is available to guide first-time users through alias setup and execution:
@@ -180,6 +188,54 @@ run:
       params:
         passthrough: true
 ```
+
+## The .xts Format
+
+### Schema versions
+
+A file declares its schema with `schema: xts/<major>`. A file without it is a legacy file and is read as `xts/1`, so files written for earlier releases run unchanged.
+
+| Rule | Behaviour |
+|---|---|
+| Within a major | Changes only add: new optional keys and new commands |
+| Renaming, removing or changing the meaning of a key | Needs a new major, with its own loader; older majors keep loading |
+| File declares a newer major than this xts reads | Refused, with the command to upgrade xts |
+| Dropping an old major | Deprecated with a warning for at least one minor release first |
+
+Each major is published as a JSON Schema for editors and for `xts validate`: [`src/xts_core/schema/xts-1.json`](src/xts_core/schema/xts-1.json). To check as you type in VS Code, map `*.xts` to YAML and add `# yaml-language-server: $schema=<URL of xts-1.json>` as the file's first line.
+
+### Keys xts owns
+
+Every other key is metadata: it may hold a scalar, list or map, tools can read it, and xts ignores it at run time. [`examples/format_features.xts`](examples/format_features.xts) uses each key below.
+
+| Key | Where | Value | Effect |
+|---|---|---|---|
+| `schema` | top level | `xts/1` | Schema the file is written in |
+| `requires` | top level | `{xts: ">=2.1.0", python: [...]}` | xts refuses to add, refresh or run the file when its version does not match |
+| `command` | command | string, or list run in order | Makes the map a command |
+| `description` | group, command | string | Help text |
+| `params` | command | `{passthrough: true}` | Arguments after the command replace `$@` |
+| `safety` | file, group, command | `safe` or `destructive` | A destructive command asks before it runs and is marked `(destructive)` in help; `--yes` skips the question |
+| `credentials` | file, group, command | `{NAME: {from: env\|file\|keyring, required: true}}` | Checked before the command runs, put in its environment, shown as `***` in output |
+| `inputs` | command | list of `{name, type, required, help}` | Describes the command's parameters for agents and tools |
+| `timeout` | command | seconds | Accepted; enforced with yaml_runner 2.4 ([#81](https://github.com/rdkcentral/xts_core/issues/81)) |
+| `env`, `env_file` | file, group, command | `{NAME: value}`; path or list of paths | Accepted; applied with yaml_runner 2.4 ([#81](https://github.com/rdkcentral/xts_core/issues/81)) |
+| `exports` | command | list of variable names | Accepted; applied with yaml_runner 2.4 ([#81](https://github.com/rdkcentral/xts_core/issues/81)) |
+
+`--yes` goes before the alias (`xts --yes myalias device flash`) or anywhere after a destructive command. Without `--yes` and without a terminal to ask on, a destructive command is refused.
+
+Credential sources: `from: env` reads the variable of the same name (or `var:`), `from: file` reads `path:`, and `from: keyring` reads the system keyring (`service:`, default `xts`; `username:`, default the credential name).
+
+A legacy file that breaks these rules still runs, with a warning; a file that declares `schema:` must pass them.
+
+### Optional packages
+
+xts does not install these. Install one only to use its feature.
+
+| Package | Licence | Used for |
+|---|---|---|
+| `jsonschema` (`pip install xts[schema]`) | MIT | `xts validate` also checks the file against the published JSON Schema |
+| `keyring` (`pip install xts[keyring]`) | MIT | Credentials with `from: keyring` |
 
 ## Contributing
 
