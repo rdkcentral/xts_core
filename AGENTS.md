@@ -19,7 +19,7 @@ limitations under the License.
 
 # Agent guidance for xts_core
 
-This is the single source of guidance for AI agents working on xts_core. Claude Code reads it through `CLAUDE.md`; Copilot is pointed here from `.github/copilot-instructions.md`.
+This is the single source of guidance for AI agents working on xts_core. Claude Code reads it directly; `.github/copilot-instructions.md` is a symlink to it for Copilot.
 
 ## Project context
 
