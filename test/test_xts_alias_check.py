@@ -65,6 +65,8 @@ class Reply:
     ("- a\n- b\n", "has no commands"),
     ("run:\n  hi: 1\n", "has no commands"),
     ("", "has no commands"),
+    ("run:\n  hi:\n    command: 42\n", 'the command of "run hi" must be text'),
+    ("run:\n  hi:\n    command: [echo a, 42]\n", 'the command of "run hi" must be text'),
 ])
 def test_a_file_that_cannot_run_is_refused(run, tmp_path, text, problem):
     (tmp_path / "bad.xts").write_text(text, encoding="utf-8")
@@ -106,8 +108,9 @@ def test_refresh_keeps_the_last_working_copy_of_a_url(run, monkeypatch):
     assert run("a", "run", "hi")[:2] == (0, "works\n")
 
 
-def test_an_alias_that_is_already_broken_gives_an_error_not_a_traceback(run, tmp_path):
-    (tmp_path / "old.xts").write_text("broken: [", encoding="utf-8")
+@pytest.mark.parametrize("content", [b"broken: [", b"run: \xff\xfe"])
+def test_an_alias_that_is_already_broken_gives_an_error_not_a_traceback(run, tmp_path, content):
+    (tmp_path / "old.xts").write_bytes(content)
     xts_alias.add_alias("old", str(tmp_path / "old.xts"), "http://host/old.xts")
     code, out, err = run("old", "run", "hi")
     assert code == 1 and err == ""

@@ -183,11 +183,19 @@ def check_runnable(text: str, source: str) -> None:
         problem = getattr(exc, "problem", None) or "cannot be parsed"
         raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
 
-    def has_command(node) -> bool:
-        return isinstance(node, dict) and (
-            bool(node.get("command")) or any(has_command(child) for child in node.values()))
+    def count_commands(node, path: tuple = ()) -> int:
+        if not isinstance(node, dict):
+            return 0
+        command = node.get("command")
+        if command and path and not isinstance(command, dict):
+            lines = command if isinstance(command, list) else [command]
+            if not all(isinstance(line, str) for line in lines):
+                raise ValueError(f'{source}: the command of "{" ".join(path)}" must be text '
+                                 "or a list of text")
+            return 1
+        return sum(count_commands(child, (*path, str(name))) for name, child in node.items())
 
-    if not isinstance(config, dict) or not any(has_command(child) for child in config.values()):
+    if not count_commands(config):
         raise ValueError(f"{source} has no commands")
 
 
