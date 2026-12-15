@@ -177,10 +177,10 @@ def check_runnable(text: str, source: str) -> None:
     """
     try:
         config = yaml.load(text, SafeLoader)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: a date that does not exist
         mark = getattr(exc, "problem_mark", None)
         where = f" at line {mark.line + 1}" if mark else ""
-        problem = getattr(exc, "problem", None) or "cannot be parsed"
+        problem = getattr(exc, "problem", None) or str(exc) or "cannot be parsed"
         raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
 
     def count_commands(node, path: tuple, strict: bool) -> int:
@@ -204,6 +204,8 @@ def check_runnable(text: str, source: str) -> None:
         for key, child in node.items():
             if key == "description":
                 continue
+            if key == "":
+                raise ValueError(f'{source}: a command or group in "{" ".join(path)}" has no name')
             if not isinstance(key, str):
                 # YAML reads 1 or true as a number or a boolean, which argparse cannot use
                 raise ValueError(f'{source}: "{" ".join((*path, str(key)))}" needs a name in '

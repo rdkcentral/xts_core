@@ -71,6 +71,8 @@ class Reply:
     ("run:\n  hi:\n    command: []\n", 'the command of "run hi" is empty'),
     ("run:\n  1:\n    command: echo one\n  hi:\n    command: echo hi\n", '"run 1" needs a name in quotes'),
     ("run:\n  true:\n    command: echo t\n", '"run True" needs a name in quotes'),
+    ("run:\n  '':\n    command: echo empty\n", 'a command or group in "run" has no name'),
+    ("when: 2026-13-45\nrun:\n  hi:\n    command: echo hi\n", "is not valid YAML"),
     ("run:\n  hi:\n    command: [echo a, 42]\n", 'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command:\n      nested:\n        command: echo hi\n",
      'the command of "run hi" must be text'),
@@ -134,7 +136,7 @@ def test_refresh_keeps_the_last_working_copy_of_a_url(run, monkeypatch):
     assert run("a", "run", "hi")[:2] == (0, "works\n")
 
 
-@pytest.mark.parametrize("content", [b"broken: [", b"run: \xff\xfe"])
+@pytest.mark.parametrize("content", [b"broken: [", b"run: \xff\xfe", b"when: 2026-13-45\n"])
 def test_an_alias_that_is_already_broken_gives_an_error_not_a_traceback(run, tmp_path, content):
     (tmp_path / "old.xts").write_bytes(content)
     xts_alias.add_alias("old", str(tmp_path / "old.xts"), "http://host/old.xts")
