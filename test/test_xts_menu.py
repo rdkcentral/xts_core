@@ -26,7 +26,7 @@ import sys
 
 import pytest
 
-from xts_core import xts_alias
+from xts_core import xts_alias, xts_menu
 from xts_core.xts import XTS
 
 XTS_FILE = """\
@@ -37,7 +37,7 @@ board:
     description: Write an image to the board
     command: echo flashed
   say:
-    description: Repeat the arguments
+    description: "L1: Repeat the arguments"
     command: echo $@
     params: {passthrough: true}
 notes: {owner: me}
@@ -142,3 +142,71 @@ def test_tab_completion_still_lists_every_level(run, monkeypatch, words, expecte
     monkeypatch.setenv("COMP_WORDS", words)
     monkeypatch.setenv("COMP_CWORD", str(len(words.split())))
     assert set(run()[1].split()) == expected
+
+
+def test_menu_lines_have_no_trailing_spaces(run):
+    for out in (run()[1], run("demo-board")[1], run("demo-board", "board")[1]):
+        assert all(line == line.rstrip() for line in out.splitlines()), out
+
+
+def test_groups_are_marked_with_how_many_commands_they_hold(run):
+    out = run("demo-board")[1]
+    assert "  board \u25b8   Control the board (2 commands)" in out
+    assert "\u25b8" not in run("demo-board", "board")[1]
+
+
+def test_levels_names_and_hints_are_coloured_on_a_terminal(run, monkeypatch):
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    out = run("demo-board", "board")[1]
+    assert "\x1b[35mL1\x1b[0m" in out          # the level, magenta
+    assert "  \x1b[36mflash" in out             # a command, cyan
+    assert "\x1b[2mRun one with:" in out        # the hint, dim
+    assert "\x1b[33m" in run("demo-board")[1]   # a group, yellow
+
+
+def test_menu_points_to_the_tree(run):
+    assert "See every command: xts demo-board --tree" in run("demo-board")[1]
+
+
+def test_tree_shows_every_command_below_an_alias(run):
+    code, out, err = run("demo-board", "--tree")
+    assert (code, err) == (0, "")
+    lines = out.splitlines()
+    assert lines[0] == "xts demo-board  Tools for the demo board"
+    assert lines[1].startswith("\u2514\u2500\u2500 board \u25b8")
+    assert lines[2].startswith("    \u251c\u2500\u2500 flash")
+    assert "Write an image to the board" in lines[2]
+    assert lines[3].startswith("    \u2514\u2500\u2500 say") and "L1: Repeat" in lines[3]
+    assert "notes" not in out
+
+
+def test_tree_starts_at_the_group_it_is_given(run):
+    out = run("demo-board", "board", "--tree")[1].splitlines()
+    assert out[0] == "xts demo-board board  Control the board"
+    assert [line.split()[1] for line in out[1:]] == ["flash", "say"]
+
+
+def test_tree_after_a_command_goes_to_the_command(run):
+    assert run("demo-board", "board", "say", "--tree")[:2] == (0, "--tree\n")
+
+
+def test_tree_wraps_under_its_description(run, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "34")
+    out = run("demo-board", "--tree")[1].splitlines()
+    assert all(len(line) <= 34 and line == line.rstrip() for line in out), out
+    flash = next(i for i, line in enumerate(out) if "flash" in line)
+    assert out[flash + 1].startswith("    \u2502") and out[flash + 1].strip("\u2502 ")
+
+
+def test_ascii_marks_when_the_terminal_cannot_show_unicode():
+    class Plain:
+        encoding = "ascii"
+    marks = xts_menu._marks(Plain())
+    assert marks.group == ">" and marks.last == "`-- " and marks.pipe == "|   "
+
+
+def test_a_group_count_is_never_split_across_lines(run, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "36")
+    out = run("demo-board")[1]
+    assert "(2 commands)" in out and "(2\n" not in out

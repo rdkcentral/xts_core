@@ -312,7 +312,8 @@ class XTS():
         """Show a menu when the arguments name a group rather than a command.
 
         Raises:
-            SystemExit: 0 for --help, 2 when no command or an unknown one is given.
+            SystemExit: 0 for --help or --tree, 2 when no command or an unknown
+                one is given.
         """
         path = [alias]
         node = {**self._command_sections,
@@ -320,6 +321,9 @@ class XTS():
         for word in arguments:
             if word in ('-h', '--help'):
                 xts_menu.print_group_menu(path, node)
+                raise SystemExit(0)
+            if word == '--tree':
+                xts_menu.print_tree(path, node)
                 raise SystemExit(0)
             if word.startswith('-'):
                 return

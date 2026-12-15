@@ -43,6 +43,7 @@ Add the alias once, then ask the `list` suite what exists:
 
 ```
 xts alias add ./test.xts --name <repo>-<module>
+xts <repo>-<module> --tree                                 # every group and command in the file, at once
 xts <repo>-<module> test list                              # each suite with level and covers, then each test
 xts <repo>-<module> test core                              # the whole suite
 xts <repo>-<module> test core -k test_handles_empty_input  # one test, by pytest's -k filter

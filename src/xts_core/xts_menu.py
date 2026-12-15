@@ -25,7 +25,10 @@
 
 import difflib
 import os
+import re
+import textwrap
 from importlib import metadata
+from typing import NamedTuple
 
 import yaml
 try:
@@ -33,7 +36,6 @@ try:
 except ImportError:
     from yaml import SafeLoader
 from rich.console import Console
-from rich.table import Table
 from rich.text import Text
 
 from xts_core import xts_alias
@@ -52,13 +54,62 @@ def _console(stderr: bool = False) -> Console:
     return Console(stderr=stderr, highlight=False, markup=False, emoji=False, **plain)
 
 
-def _print_rows(console: Console, rows: list[tuple[str, str]], width: int) -> None:
-    table = Table.grid(padding=(0, 3, 0, 0))
-    table.add_column(no_wrap=True, min_width=width)
-    table.add_column(overflow='fold')
+_LEVEL = re.compile(r'L\d(?:-L\d)?(?=:)')
+_COUNT = re.compile(r'\(\d+ commands?\)$')
+
+
+class _Marks(NamedTuple):
+    group: str
+    branch: str
+    last: str
+    pipe: str
+
+
+def _marks(console) -> _Marks:
+    """Return the group marker and tree lines the console can show."""
+    if (console.encoding or '').lower().replace('-', '').startswith('utf'):
+        return _Marks('\u25b8', '\u251c\u2500\u2500 ', '\u2514\u2500\u2500 ', '\u2502   ')
+    return _Marks('>', '|-- ', '`-- ', '|   ')
+
+
+def _describe(description: str, dim: bool = False) -> Text:
+    """Return a description with its leading level, such as L1-L2, coloured."""
+    text = Text(description, style='dim' if dim else '')
+    level = _LEVEL.match(description)
+    if level:
+        text.stylize('magenta', 0, level.end())
+    return text
+
+
+def _print_rows(console: Console, rows: list[tuple[Text, Text]], width: int,
+                indent: str = '  ', wrap_indent: str | None = None) -> None:
+    """Print names in one column and descriptions wrapped in the next.
+
+    Lines carry no trailing spaces, so the menu can be copied or diffed.
+    """
+    wrap_indent = indent if wrap_indent is None else wrap_indent
+    column = len(indent) + width + 3
+    room = max(console.width - column, 20)
     for name, description in rows:
-        table.add_row(Text(f'  {name}', style='cyan'), Text(description))
-    console.print(table)
+        # Keep a group's count, such as "(3 commands)", on one line.
+        kept = _COUNT.sub(lambda count: count[0].replace(' ', '\0'), description.plain)
+        lines = [line.replace('\0', ' ') for line in
+                 textwrap.wrap(kept, room, break_on_hyphens=False)] or ['']
+        line = Text(indent) + name
+        if lines[0]:
+            line.append(' ' * (column - len(line.plain)))
+            line.append_text(description[:len(lines[0])])
+        console.print(line, soft_wrap=True)
+        offset = len(lines[0])
+        for more in lines[1:]:
+            offset = description.plain.index(more, offset)
+            console.print(Text(wrap_indent.ljust(column)) + description[offset:offset + len(more)],
+                          soft_wrap=True)
+            offset += len(more)
+
+
+def _hint(console: Console, message: str) -> None:
+    console.print(Text(message, style='dim'), soft_wrap=True)
 
 
 def _version() -> str:
@@ -68,41 +119,46 @@ def _version() -> str:
         return ''
 
 
-def _alias_description(alias_info) -> str:
-    """Return the description in an alias's file, or where the file came from."""
+def _alias_description(alias_info) -> tuple[str, bool]:
+    """Return the description in an alias's file, or where the file came from.
+
+    The second value is True when what is returned is the file's path.
+    """
     source = xts_alias._get_source(alias_info)
     try:
         with open(xts_alias._get_cached_path(alias_info), encoding='utf-8') as stream:
             config = yaml.load(stream, SafeLoader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return f'Cannot be read: {source}'
+        return f'Cannot be read: {source}', False
     description = config.get('description') if isinstance(config, dict) else None
     if isinstance(description, str) and description.strip():
-        return description.strip()
+        return description.strip(), False
     home = os.path.expanduser('~')
-    return f'~{source[len(home):]}' if source.startswith(f'{home}{os.sep}') else source
+    return (f'~{source[len(home):]}' if source.startswith(f'{home}{os.sep}') else source), True
 
 
 def print_main_menu() -> None:
     """Print the built-in commands, the aliases and how to get started."""
     console = _console()
     aliases = sorted(xts_alias.load_aliases().items())
-    rows = [(name, _alias_description(alias_info)) for name, alias_info in aliases]
-    width = max(len(name) for name in [*BUILT_INS, *dict(rows)]) + 2
+    rows = [(name, *_alias_description(alias_info)) for name, alias_info in aliases]
+    width = max(len(name) for name in [*BUILT_INS, *(row[0] for row in rows)])
 
     console.print(Text(f'xts {_version()}'.strip(), style='bold'))
     console.print('Run the commands in your .xts files.\n')
     if rows:
         console.print(Text('Aliases', style='bold'))
-        _print_rows(console, rows, width)
+        _print_rows(console, [(Text(name, style='cyan'), _describe(text, dim=is_path))
+                              for name, text, is_path in rows], width)
         console.print()
     console.print(Text('Built-in commands', style='bold'))
-    _print_rows(console, list(BUILT_INS.items()), width)
+    _print_rows(console, [(Text(name, style='cyan'), Text(text))
+                          for name, text in BUILT_INS.items()], width)
     console.print()
     if rows:
-        console.print(f'See what an alias can do: xts {rows[0][0]}')
+        _hint(console, f'See what an alias can do: xts {rows[0][0]}')
     else:
-        console.print('Add your first alias: xts alias add <file.xts> --name <name>')
+        _hint(console, 'Add your first alias: xts alias add <file.xts> --name <name>')
 
 
 def is_group(node) -> bool:
@@ -116,21 +172,61 @@ def choices(node: dict) -> dict:
             if isinstance(child, dict) and (child.get('command') or is_group(child))}
 
 
-def print_group_menu(path: list[str], node: dict) -> None:
-    """Print the commands below an alias or group."""
-    console = _console()
-    prog = ' '.join(['xts', *path])
-    heading = Text(prog, style='bold')
+def _heading(path: list[str], node: dict) -> Text:
+    heading = Text(' '.join(['xts', *path]), style='bold')
     description = node.get('description')
     if isinstance(description, str) and description.strip():
         heading.append(f'  {description.strip()}', style='not bold')
-    console.print(heading)
+    return heading
+
+
+def _name_and_description(name: str, child: dict, marks: _Marks) -> tuple[Text, Text]:
+    """Return a command's name and description; a group is marked and counted."""
+    description = str(child.get('description') or '').strip()
+    if not is_group(child):
+        return Text(name, style='cyan'), _describe(description)
+    count = len(choices(child))
+    held = f'({count} command{"" if count == 1 else "s"})'
+    return (Text(f'{name} {marks.group}', style='yellow'),
+            _describe(f'{description} {held}' if description else held))
+
+
+def print_group_menu(path: list[str], node: dict) -> None:
+    """Print the commands below an alias or group."""
+    console = _console()
+    marks = _marks(console)
+    prog = ' '.join(['xts', *path])
+    console.print(_heading(path, node))
     console.print()
-    rows = [(name, str(child.get('description') or ''))
-            for name, child in choices(node).items()]
-    _print_rows(console, rows, max(len(name) for name, _ in rows) + 2)
+    rows = [_name_and_description(name, child, marks) for name, child in choices(node).items()]
+    _print_rows(console, rows, max(len(name.plain) for name, _ in rows))
     console.print()
-    console.print(f'Run one with: {prog} <name>')
+    _hint(console, f'Run one with: {prog} <name>')
+    if any(is_group(child) for child in choices(node).values()):
+        _hint(console, f'See every command: {prog} --tree')
+
+
+def print_tree(path: list[str], node: dict) -> None:
+    """Print every command and group below an alias or group, as a tree."""
+    console = _console()
+    marks = _marks(console)
+    console.print(_heading(path, node))
+
+    def walk(node: dict, prefix: str) -> None:
+        below = list(choices(node).items())
+        rows = [_name_and_description(name, child, marks) for name, child in below]
+        width = max(len(name.plain) for name, _ in rows)
+        for index, ((name, description), (_, child)) in enumerate(zip(rows, below)):
+            last = index == len(below) - 1
+            under = prefix + ('    ' if last else marks.pipe)
+            wrap = under + (marks.pipe if is_group(child) else '    ')
+            _print_rows(console, [(name, description)], width,
+                        indent=prefix + (marks.last if last else marks.branch),
+                        wrap_indent=wrap.rstrip())
+            if is_group(child):
+                walk(child, under)
+
+    walk(node, '')
 
 
 def print_unknown(path: list[str], word: str, valid: list[str]) -> None:
@@ -141,5 +237,5 @@ def print_unknown(path: list[str], word: str, valid: list[str]) -> None:
                        else f'"{word}" is not an alias or a built-in command.', style='red'))
     close = difflib.get_close_matches(word, valid, n=1)
     if close:
-        console.print(f'Did you mean: {prog} {close[0]}')
-    console.print(f'Choose from: {", ".join(valid)}')
+        console.print(f'Did you mean: {prog} {close[0]}', soft_wrap=True)
+    _hint(console, f'Choose from: {", ".join(valid)}')
