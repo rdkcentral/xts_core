@@ -64,10 +64,12 @@ try:
     from . import xts_alias
     from .demo import run_demo
     from .create import run_create
+    from . import xts_skills
 except ImportError:
     from xts_core import xts_alias
     from xts_core.demo import run_demo
     from xts_core.create import run_create
+    from xts_core import xts_skills
 
 try:
     from .xts_arg_parser import XTSArgumentParser
@@ -178,7 +180,7 @@ class XTS():
         """
         Parse CLI arguments and set up argparse for all commands.
         The first argument must be either:
-        - a built-in option ("alias", "validate", "create", or "demo")
+        - a built-in option ("alias", "skills", "validate", "create", or "demo")
         - an alias name (resolved via ~/.xts/aliases.json to an .xts file path)
 
         Returns:
@@ -199,6 +201,10 @@ class XTS():
         alias_parser = first_arg_subparsers.add_parser('alias',
                                                         help='Manage aliases (add, list, remove)')
         xts_alias.setup_alias_parser(alias_parser)
+
+        skills_parser = first_arg_subparsers.add_parser('skills',
+                                                        help='Install agent skills and see which need updating')
+        xts_skills.setup_skills_parser(skills_parser)
 
         validate_parser = first_arg_subparsers.add_parser(
             'validate',
@@ -366,11 +372,16 @@ class XTS():
         args, remaining_args = parser.parse_known_args()
         args = vars(args)
         alias_name = args.get('alias_name')
+        if alias_name != 'skills':
+            xts_skills.notice()
         match alias_name:
             case 'alias':
                 alias_name_subparser = list(filter(lambda x: x.dest == 'alias_name',parser._actions))[0]
                 alias_subparser = alias_name_subparser.choices.get('alias')
                 raise SystemExit(xts_alias.run_alias_builtin(alias_subparser))
+            case 'skills':
+                alias_name_subparser = list(filter(lambda x: x.dest == 'alias_name',parser._actions))[0]
+                raise SystemExit(xts_skills.run_skills_builtin(alias_name_subparser.choices.get('skills')))
             case 'validate':
                 self._run_validate_command(remaining_args if remaining_args else [args.get('path', '')])
             case 'demo':

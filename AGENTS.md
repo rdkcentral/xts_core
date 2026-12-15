@@ -40,12 +40,13 @@ XTS Core is a Python CLI for running declarative command workflows defined in `.
 
 ## Workflow and built-in commands
 
-xts runs `.xts` files only through aliases. The 2.0.0 built-ins are:
+xts runs `.xts` files only through aliases. The built-ins are:
 
 - `xts alias add <file-or-url> --name <name>`, `xts alias list`, `xts alias remove <name>`, `xts alias refresh <name>` (xts caches the file, so refresh after editing it).
 - `xts validate <file>`: run it after any `.xts` change.
 - `xts create`: interactively create an `.xts` file.
 - `xts demo`: interactive demo.
+- `xts skills install|list|update|remove`: agent skills from a list, and which need updating. xts prints one stderr line a day when an installed skill has moved; `XTS_NO_SKILL_CHECK=1` turns it off.
 
 Run an alias with `xts <alias> <group> <command>`. See [examples/hello_world.xts](examples/hello_world.xts) for the file layout.
 
