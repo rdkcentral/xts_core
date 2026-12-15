@@ -67,6 +67,10 @@ class Reply:
     ("", "has no commands"),
     ("run:\n  hi:\n    command: 42\n", 'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command: [echo a, 42]\n", 'the command of "run hi" must be text'),
+    ("run:\n  hi:\n    command:\n      nested:\n        command: echo hi\n",
+     'the command of "run hi" must be text'),
+    ("run:\n  hi:\n    command: echo hi\n    params: true\n", 'the params of "run hi" must be a map'),
+    ("description:\n  run:\n    hi:\n      command: echo hi\n", "has no commands"),
 ])
 def test_a_file_that_cannot_run_is_refused(run, tmp_path, text, problem):
     (tmp_path / "bad.xts").write_text(text, encoding="utf-8")

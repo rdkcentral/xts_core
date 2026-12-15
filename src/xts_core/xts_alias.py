@@ -184,16 +184,23 @@ def check_runnable(text: str, source: str) -> None:
         raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
 
     def count_commands(node, path: tuple = ()) -> int:
+        # Counted the way yaml_runner reads the file: it skips `description`,
+        # and below the top level any map with a `command` key is a command.
         if not isinstance(node, dict):
             return 0
         command = node.get("command")
-        if command and path and not isinstance(command, dict):
+        if command and path:
+            name = " ".join(path)
             lines = command if isinstance(command, list) else [command]
             if not all(isinstance(line, str) for line in lines):
-                raise ValueError(f'{source}: the command of "{" ".join(path)}" must be text '
+                raise ValueError(f'{source}: the command of "{name}" must be text '
                                  "or a list of text")
+            params = node.get("params")
+            if params and not isinstance(params, dict):
+                raise ValueError(f'{source}: the params of "{name}" must be a map')
             return 1
-        return sum(count_commands(child, (*path, str(name))) for name, child in node.items())
+        return sum(count_commands(child, (*path, str(key)))
+                   for key, child in node.items() if key != "description")
 
     if not count_commands(config):
         raise ValueError(f"{source} has no commands")
