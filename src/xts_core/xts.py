@@ -61,11 +61,11 @@ except ImportError:
     from xts_core.utils import info, error, warning, is_url
 
 try:
-    from . import xts_alias
+    from . import xts_alias, xts_completion
     from .demo import run_demo
     from .create import run_create
 except ImportError:
-    from xts_core import xts_alias
+    from xts_core import xts_alias, xts_completion
     from xts_core.demo import run_demo
     from xts_core.create import run_create
 
@@ -370,7 +370,11 @@ class XTS():
             case 'alias':
                 alias_name_subparser = list(filter(lambda x: x.dest == 'alias_name',parser._actions))[0]
                 alias_subparser = alias_name_subparser.choices.get('alias')
-                raise SystemExit(xts_alias.run_alias_builtin(alias_subparser))
+                exit_code = xts_alias.run_alias_builtin(alias_subparser)
+                if (exit_code == 0 and sys.argv[2:3] in (['add'], ['refresh'])
+                        and xts_completion.enable_completion()):
+                    print('Tab completion is on for new terminals.')
+                raise SystemExit(exit_code)
             case 'validate':
                 self._run_validate_command(remaining_args if remaining_args else [args.get('path', '')])
             case 'demo':

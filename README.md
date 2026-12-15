@@ -128,6 +128,12 @@ To see available commands for an alias:
 xts myalias --help
 ```
 
+### Tab Completion
+
+In bash, press Tab to complete aliases, groups and commands. It turns on when you add or refresh an alias, for terminals opened after that.
+
+It needs the `bash-completion` package. To keep it off, leave an empty file at `~/.local/share/bash-completion/completions/xts`.
+
 ### Validate an .xts File
 
 Use the built-in validator to check YAML syntax for an `.xts` file without running it:
