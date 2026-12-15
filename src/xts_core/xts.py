@@ -33,12 +33,10 @@ defined within an XTS configuration file (`.xts` extension). It allows for:
 The script utilizes the `yaml_runner` module to handle configuration
 parsing and command execution.
 """
-import argparse
 import os
 import re
 import shlex
 import sys
-from pathlib import Path
 
 import yaml
 try:
@@ -56,9 +54,9 @@ except ImportError:
     from xts_core.plugins import XTSAllocatorClient
 
 try:
-    from .utils import info, error, warning, is_url
+    from .utils import error
 except ImportError:
-    from xts_core.utils import info, error, warning, is_url
+    from xts_core.utils import error
 
 try:
     from . import xts_alias, xts_menu
@@ -128,7 +126,7 @@ class XTS():
                     self._command_sections = self._get_command_sections()
             except PermissionError:
                 error(f'Could not read xts config: {config}')
-            except yaml.scanner.ScannerError as e:
+            except yaml.scanner.ScannerError:
                 error(f'The xts file is incorrectly formatted: {config}')
         else:
             error('xts config specified does not exist')    
