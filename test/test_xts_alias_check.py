@@ -71,6 +71,11 @@ class Reply:
      'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command: echo hi\n    params: true\n", 'the params of "run hi" must be a map'),
     ("description:\n  run:\n    hi:\n      command: echo hi\n", "has no commands"),
+    ("run:\n  hi:\n    command: echo hi\n  bad:\n    - a\n", '"run bad" must be a command or a group'),
+    ("run:\n  hi:\n    command: echo hi\n  note: text\n", '"run note" must be a command or a group'),
+    ("run:\n  g:\n    x: null\n  hi:\n    command: echo hi\n", '"run g x" must be a command or a group'),
+    ("run:\n  g:\n    params: {passthrough: true}\n    x:\n      command: echo x\n",
+     '"run g params passthrough" must be a command or a group'),
 ])
 def test_a_file_that_cannot_run_is_refused(run, tmp_path, text, problem):
     (tmp_path / "bad.xts").write_text(text, encoding="utf-8")
@@ -87,6 +92,18 @@ def test_one_bad_file_in_a_folder_adds_none(run, tmp_path):
     (folder / "b.xts").write_text("broken: [", encoding="utf-8")
     assert run("alias", "add", folder)[0] == 2
     assert xts_alias.load_aliases() == {}
+
+
+@pytest.mark.parametrize("extra", [
+    "other: [1, 2]\n",
+    "notes:\n  owner:\n    - me\n",
+    "  g: {}\n",
+    "  g:\n    description: a group\n    x:\n      command: echo x\n",
+])
+def test_shapes_the_runner_accepts_are_added(run, tmp_path, extra):
+    (tmp_path / "a.xts").write_text(GOOD % "a" + extra, encoding="utf-8")
+    assert run("alias", "add", tmp_path / "a.xts")[0] == 0
+    assert run("a", "run", "hi")[:2] == (0, "a\n")
 
 
 def test_a_section_xts_ignores_does_not_stop_an_add(run, tmp_path):

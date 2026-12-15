@@ -183,13 +183,13 @@ def check_runnable(text: str, source: str) -> None:
         problem = getattr(exc, "problem", None) or "cannot be parsed"
         raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
 
-    def count_commands(node, path: tuple = ()) -> int:
-        # Counted the way yaml_runner reads the file: it skips `description`,
-        # and below the top level any map with a `command` key is a command.
-        if not isinstance(node, dict):
-            return 0
+    def count_commands(node, path: tuple, strict: bool) -> int:
+        # Read the way yaml_runner reads the file: it skips `description`, a
+        # map with a `command` key is a command and any other map is a group.
+        # Every entry of a group it keeps must be a map, or it stops every
+        # command in the file.
         command = node.get("command")
-        if command and path:
+        if command:
             name = " ".join(path)
             lines = command if isinstance(command, list) else [command]
             if not all(isinstance(line, str) for line in lines):
@@ -199,10 +199,30 @@ def check_runnable(text: str, source: str) -> None:
             if params and not isinstance(params, dict):
                 raise ValueError(f'{source}: the params of "{name}" must be a map')
             return 1
-        return sum(count_commands(child, (*path, str(key)))
-                   for key, child in node.items() if key != "description")
+        total = 0
+        for key, child in node.items():
+            if key == "description":
+                continue
+            if isinstance(child, dict):
+                total += count_commands(child, (*path, str(key)), strict)
+            elif strict:
+                raise ValueError(f'{source}: "{" ".join((*path, str(key)))}" must be '
+                                 "a command or a group")
+        return total
 
-    if not count_commands(config):
+    def section_commands(name, section) -> int:
+        # A top-level section with no command in it is dropped whole, so
+        # nothing inside it is read; one with commands is read strictly.
+        if name == "description" or not isinstance(section, dict):
+            return 0
+        try:
+            found = count_commands(section, (str(name),), strict=False)
+        except ValueError:
+            found = 1
+        return count_commands(section, (str(name),), strict=True) if found else 0
+
+    if not isinstance(config, dict) or not sum(
+            section_commands(name, section) for name, section in config.items()):
         raise ValueError(f"{source} has no commands")
 
 
