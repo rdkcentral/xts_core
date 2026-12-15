@@ -65,6 +65,12 @@ from pathlib import Path
 import requests
 from urllib.parse import urlparse
 
+import yaml
+try:
+    from yaml import CSafeLoader as SafeLoader
+except ImportError:
+    from yaml import SafeLoader
+
 try:
     from . import utils
 except:
@@ -163,6 +169,37 @@ def _cache_name_for_local_file(src: Path) -> str:
         return f"{base}.{h}.xts"
     return f"{src.name}.{h}.xts"
 
+def check_runnable(text: str, source: str) -> None:
+    """
+    Raise ValueError when xts could not run any command from this text.
+
+    This is looser than `xts validate`: a section xts ignores is allowed.
+    """
+    try:
+        config = yaml.load(text, SafeLoader)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark else ""
+        problem = getattr(exc, "problem", None) or "cannot be parsed"
+        raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
+
+    def has_command(node) -> bool:
+        return isinstance(node, dict) and (
+            bool(node.get("command")) or any(has_command(child) for child in node.values()))
+
+    if not isinstance(config, dict) or not any(has_command(child) for child in config.values()):
+        raise ValueError(f"{source} has no commands")
+
+
+def _check_file(path: Path) -> None:
+    """Raise ValueError when a local file could not be run."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not a UTF-8 text file") from exc
+    check_runnable(text, str(path))
+
+
 def fetch_url_to_cache(url):
     """Fetch a remote .xts file and store it in the cache.
 
@@ -186,7 +223,8 @@ def fetch_url_to_cache(url):
     print(f"Fetching remote .xts config from: {url}")
     r = requests.get(url)
     r.raise_for_status()
-    
+    check_runnable(r.text, url)  # before it replaces a working copy
+
     with open(cached_path, "w", encoding="utf-8") as f:
         f.write(r.text)
 
@@ -203,6 +241,7 @@ def cache_local_file_to_cache(src: Path) -> str:
     src = src.expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Local file not found: {src}")
+    _check_file(src)  # before it replaces a working copy
 
     cache_name = _cache_name_for_local_file(src)
     dst = Path(CACHE_DIR) / cache_name
@@ -357,6 +396,9 @@ def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, 
 
         prefix = name or p.name
 
+        for f in xts_files:  # check them all first, so a bad one adds none
+            _check_file(f)
+
         for f in xts_files:
             base = _default_name_from_file(f)
             alias_name = f"{prefix}/{base}"
@@ -507,7 +549,7 @@ def run_alias_builtin(alias_parser, on_add=None) -> int:
             try:
                 added = add_alias_from_input(input_value, args_dict.get('name',None))
             except (FileNotFoundError, ValueError) as e:
-                alias_parser.error(str(e))
+                sys.stderr.write(f"error: {e}\n")
                 return 2
             except Exception as e:
                 utils.error(f"Failed to add alias: {str(e)}")

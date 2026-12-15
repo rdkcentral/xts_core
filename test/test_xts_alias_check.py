@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+#** *****************************************************************************
+# *
+# * If not stated otherwise in this file or this component's LICENSE file the
+# * following copyright and licenses apply:
+# *
+# * Copyright 2026 RDK Management
+# *
+# * Licensed under the Apache License, Version 2.0 (the "License");
+# * you may not use this file except in compliance with the License.
+# * You may obtain a copy of the License at
+# *
+# *
+# http://www.apache.org/licenses/LICENSE-2.0
+# *
+# * Unless required by applicable law or agreed to in writing, software
+# * distributed under the License is distributed on an "AS IS" BASIS,
+# * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# * See the License for the specific language governing permissions and
+# * limitations under the License.
+# *
+#* ******************************************************************************
+
+import sys
+
+import pytest
+
+from xts_core import xts_alias
+from xts_core.xts import XTS
+
+GOOD = "run:\n  hi:\n    command: echo %s\n"
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path, capfd):
+    """Run xts against an empty home and return (code, stdout, stderr)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("COLUMNS", "300")
+    monkeypatch.setattr(xts_alias, "CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(xts_alias, "ALIAS_FILE", str(tmp_path / "aliases.json"))
+
+    def _run(*args):
+        monkeypatch.setattr(sys, "argv", ["xts", *map(str, args)])
+        with pytest.raises(SystemExit) as result:
+            XTS().run()
+        out, err = capfd.readouterr()
+        return result.value.code, out, err
+
+    return _run
+
+
+class Reply:
+    """A stand-in for a requests response."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def raise_for_status(self):
+        pass
+
+
+@pytest.mark.parametrize("text, problem", [
+    ("run:\n  hi: [\n", "is not valid YAML at line"),
+    ("run:\n\thi: 1\n", "is not valid YAML at line 2"),
+    ("- a\n- b\n", "has no commands"),
+    ("run:\n  hi: 1\n", "has no commands"),
+    ("", "has no commands"),
+])
+def test_a_file_that_cannot_run_is_refused(run, tmp_path, text, problem):
+    (tmp_path / "bad.xts").write_text(text, encoding="utf-8")
+    code, out, err = run("alias", "add", tmp_path / "bad.xts")
+    assert code == 2 and out == ""
+    assert "bad.xts" in err and problem in err and "Usage" not in err
+    assert xts_alias.load_aliases() == {}
+
+
+def test_one_bad_file_in_a_folder_adds_none(run, tmp_path):
+    folder = tmp_path / "many"
+    folder.mkdir()
+    (folder / "a.xts").write_text(GOOD % "a", encoding="utf-8")
+    (folder / "b.xts").write_text("broken: [", encoding="utf-8")
+    assert run("alias", "add", folder)[0] == 2
+    assert xts_alias.load_aliases() == {}
+
+
+def test_a_section_xts_ignores_does_not_stop_an_add(run, tmp_path):
+    (tmp_path / "a.xts").write_text(GOOD % "a" + "notes:\n  - one\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "a.xts")[0] == 0
+
+
+def test_refresh_keeps_the_last_working_copy_of_a_file(run, tmp_path):
+    source = tmp_path / "a.xts"
+    source.write_text(GOOD % "works", encoding="utf-8")
+    run("alias", "add", source)
+    source.write_text("broken: [", encoding="utf-8")
+    code, out, _ = run("alias", "refresh", "a")
+    assert code != 0 and "is not valid YAML" in out
+    assert run("a", "run", "hi")[:2] == (0, "works\n")
+
+
+def test_refresh_keeps_the_last_working_copy_of_a_url(run, monkeypatch):
+    replies = iter([GOOD % "works", "broken: ["])
+    monkeypatch.setattr(xts_alias.requests, "get", lambda url: Reply(next(replies)))
+    assert run("alias", "add", "http://host/a.xts")[0] == 0
+    assert run("alias", "refresh", "a")[0] != 0
+    assert run("a", "run", "hi")[:2] == (0, "works\n")
+
+
+def test_an_alias_that_is_already_broken_gives_an_error_not_a_traceback(run, tmp_path):
+    (tmp_path / "old.xts").write_text("broken: [", encoding="utf-8")
+    xts_alias.add_alias("old", str(tmp_path / "old.xts"), "http://host/old.xts")
+    code, out, err = run("old", "run", "hi")
+    assert code == 1 and err == ""
+    assert "incorrectly formatted" in out and "Traceback" not in out

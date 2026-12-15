@@ -126,7 +126,7 @@ class XTS():
                     self._command_sections = self._get_command_sections()
             except PermissionError:
                 error(f'Could not read xts config: {config}')
-            except yaml.scanner.ScannerError:
+            except yaml.YAMLError:
                 error(f'The xts file is incorrectly formatted: {config}')
         else:
             error('xts config specified does not exist')    
