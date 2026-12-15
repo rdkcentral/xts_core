@@ -50,6 +50,7 @@ import yaml.scanner
 from yaml_runner import YamlRunner
 import argparse_completion
 
+from xts_core import xts_completion
 try:
     from .plugins import XTSAllocatorClient
 except ImportError:
@@ -61,11 +62,11 @@ except ImportError:
     from xts_core.utils import info, error, warning, is_url
 
 try:
-    from . import xts_alias, xts_completion
+    from . import xts_alias
     from .demo import run_demo
     from .create import run_create
 except ImportError:
-    from xts_core import xts_alias, xts_completion
+    from xts_core import xts_alias
     from xts_core.demo import run_demo
     from xts_core.create import run_create
 
