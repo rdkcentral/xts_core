@@ -389,11 +389,11 @@ class XTSAllocatorClient(BaseXTSPlugin):
 
                 slots = response.get('slots')
                 if slots:
-                    plugin_utils.info(f'Matching slots on server \[{server}]:')
+                    plugin_utils.info(rf'Matching slots on server \[{server}]:')
                     table = self._format_slots_list_to_table(slots)
                     rich.print(table)
                 else:
-                    plugin_utils.error(f'No matching slots found on server \[{server}].')
+                    plugin_utils.error(rf'No matching slots found on server \[{server}].')
 
             case 'add-slot':
                 server = kwargs.pop('server')
@@ -422,11 +422,11 @@ class XTSAllocatorClient(BaseXTSPlugin):
                 server = kwargs.get('server')
                 resp = self._list_slots(server)
                 if len(slots:= resp.get('slots',[])) >= 1:
-                    plugin_utils.info(f'Slots on allocator server \[{server}]:')
+                    plugin_utils.info(rf'Slots on allocator server \[{server}]:')
                     table = self._format_slots_list_to_table(resp.get('slots'))
                     rich.print(table)
                 else:
-                    plugin_utils.warning(f'The server \[{server}] has no slots configured.')
+                    plugin_utils.warning(rf'The server \[{server}] has no slots configured.')
             case _:
                 plugin_utils.error('The allocator subcommand is not implemented')
 
@@ -443,7 +443,7 @@ class XTSAllocatorClient(BaseXTSPlugin):
         if response:
             plugin_utils.info(f'Slot deallocated successfully: {response}')
         else:
-            plugin_utils.error(f'Could not deallocate slot \[{slot_id}] from server \[{server}]')
+            plugin_utils.error(rf'Could not deallocate slot \[{slot_id}] from server \[{server}]')
 
     def _list_slots(self, server:str, filters: dict=None) -> dict:
         '''
