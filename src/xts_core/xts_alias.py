@@ -204,6 +204,10 @@ def check_runnable(text: str, source: str) -> None:
         for key, child in node.items():
             if key == "description":
                 continue
+            if not isinstance(key, str):
+                # YAML reads 1 or true as a number or a boolean, which argparse cannot use
+                raise ValueError(f'{source}: "{" ".join((*path, str(key)))}" needs a name in '
+                                 'quotes, such as "1"')
             if isinstance(child, dict):
                 total += count_commands(child, (*path, str(key)), strict)
             elif strict:
@@ -216,6 +220,8 @@ def check_runnable(text: str, source: str) -> None:
         # so nothing inside it is read; any other section is read strictly.
         if name == "description" or not has_command_key(section):
             return 0
+        if not isinstance(name, str):
+            raise ValueError(f'{source}: "{name}" needs a name in quotes, such as "1"')
         return count_commands(section, (str(name),), strict=True)
 
     def has_command_key(node) -> bool:

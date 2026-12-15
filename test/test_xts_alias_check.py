@@ -69,6 +69,8 @@ class Reply:
     ("run:\n  hi:\n    command: echo hi\nother:\n  command: null\n", 'the command of "other" is empty'),
     ("run:\n  hi:\n    command: echo hi\n  g:\n    x:\n      command: ''\n", 'the command of "run g x" is empty'),
     ("run:\n  hi:\n    command: []\n", 'the command of "run hi" is empty'),
+    ("run:\n  1:\n    command: echo one\n  hi:\n    command: echo hi\n", '"run 1" needs a name in quotes'),
+    ("run:\n  true:\n    command: echo t\n", '"run True" needs a name in quotes'),
     ("run:\n  hi:\n    command: [echo a, 42]\n", 'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command:\n      nested:\n        command: echo hi\n",
      'the command of "run hi" must be text'),
