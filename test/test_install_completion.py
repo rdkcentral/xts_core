@@ -99,3 +99,14 @@ def test_candidates_are_not_expanded_as_filenames(tmp_path):
               f"&& _xts_runner_completion {fake} && printf '%s|' \"${{COMPREPLY[@]}}\"")
     shown = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
     assert shown.stdout == "a*|b c|"
+
+
+def test_no_candidates_leave_bash_to_complete_file_names(tmp_path):
+    fake = tmp_path / "bin/xts"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho\n")
+    fake.chmod(0o755)
+    script = (f"source {SCRIPT} && COMP_WORDS=(xts validate ver) COMP_CWORD=2 "
+              f"&& _xts_runner_completion {fake} && echo ${{#COMPREPLY[@]}}")
+    shown = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+    assert shown.stdout == "0\n"
