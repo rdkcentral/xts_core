@@ -128,6 +128,18 @@ To see available commands for an alias:
 xts myalias --help
 ```
 
+### Menus
+
+`xts` lists your aliases and the built-in commands. `xts <alias>` and `xts <alias> <group>` list what is inside, and exit with code 2 because no command ran; add `--help` to exit with 0.
+
+An alias is shown with the `description` at the top of its `.xts` file, or with the file's location when it has none:
+
+```yaml
+description: Tools for the demo board
+run:
+  ...
+```
+
 ### Validate an .xts File
 
 Use the built-in validator to check YAML syntax for an `.xts` file without running it:
