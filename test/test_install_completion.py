@@ -87,3 +87,15 @@ def test_xts_install_sets_up_completion_even_if_the_build_fails(home, monkeypatc
     assert result.value.code == 1
     assert "Please check the log for more info" in capsys.readouterr().out
     assert (home / ".local/share/bash-completion/completions/xts").exists()
+
+
+def test_candidates_are_not_expanded_as_filenames(tmp_path):
+    fake = tmp_path / "bin/xts"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nprintf 'a*\\nb c\\n'\n")
+    fake.chmod(0o755)
+    (tmp_path / "abc").touch()
+    script = (f"cd {tmp_path} && source {SCRIPT} && COMP_WORDS=(xts '') COMP_CWORD=1 "
+              f"&& _xts_runner_completion {fake} && printf '%s|' \"${{COMPREPLY[@]}}\"")
+    shown = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+    assert shown.stdout == "a*|b c|"

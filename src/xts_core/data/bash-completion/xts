@@ -2,11 +2,10 @@
 
 function _xts_runner_completion()
 {
-	local IFS='
-	'
-	COMPREPLY=( $( env COMP_WORDS="${COMP_WORDS[*]}" \
-					COMP_CWORD=$COMP_CWORD \
-					_XTS_COMPLETE=complete_bash $1 ) )
+	# mapfile keeps each candidate as typed: bash would expand one with * in it as a filename pattern.
+	mapfile -t COMPREPLY < <(env COMP_WORDS="${COMP_WORDS[*]}" \
+					COMP_CWORD="$COMP_CWORD" \
+					_XTS_COMPLETE=complete_bash "$1")
 	return 0
 }
 
