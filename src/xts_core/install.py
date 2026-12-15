@@ -29,6 +29,7 @@ import platform
 import subprocess
 import tempfile
 import xts_core
+from rich.markup import escape
 
 from .utils import info, error, warning
 
@@ -43,6 +44,10 @@ def main():
 
 def _linux_install():
     user_home = Path('.').home()
+    try:
+        info(f'Tab completion for bash installed: {install_completion(user_home)}')
+    except OSError as exc:
+        warning(f'Could not install tab completion: {exc}')
     xts_dir = user_home.joinpath(Path('.xts'))
     bin_dir = xts_dir.joinpath(Path('bin'))
     log_dir = xts_dir.joinpath(Path('logs'))
@@ -78,13 +83,13 @@ def _linux_install():
         f.write(result.stdout)
     if result.returncode != 0:
         error('Something went wrong trying to install xts\n'+
-                f'Please check the log for more info: [{log_file}]\n' + 
+                f'Please check the log for more info: {escape(str(log_file))}\n' + 
                 'Raise an issue on xts_core for more help:\n'+
                 'https://github.com/rdkcentral/xts_core/issues/new?template=01-bugs.yml')
     else:
-        shell = os.environ.get('SHELL','')
+        shell = os.path.basename(os.environ.get('SHELL',''))
         match shell:
-            case '/bin/bash':
+            case 'bash':
                 _install_bash(user_home)
                 info('XTS has been installed successfully.\n')
             case _:
@@ -107,22 +112,29 @@ def _install_bash(user_home: Path):
         with open(rc_file, 'a', encoding='utf-8') as f:
             f.write('\n# XTS PATH\n')
             f.write(f'export PATH="{user_home.joinpath(Path(".xts/bin"))}:$PATH"\n')
-    _install_bash_completion(rc_file)
 
-def _install_bash_completion(rc_file: Path):
-    user_home = rc_file.parent
-    bash_completion_dir = user_home.joinpath(Path('.bash_completion.d'))
-    if not bash_completion_dir.exists():
-        os.makedirs(bash_completion_dir)
-    bash_completion_script = bash_completion_dir.joinpath(Path('xts_bash_completion.sh'))
-    with importlib_resources.open_text(xts_core,'data/xts_bash_completion.sh', encoding='utf-8') as src, \
-         open(bash_completion_script, 'w') as dst:
-        dst.write(src.read())
-    rc_content = rc_file.read_text(encoding='utf-8')
-    if 'xts_bash_completion.sh' not in rc_content:
-        with open(rc_file, 'a', encoding='utf-8') as f:
-            f.write('\n# XTS bash completion\n')
-            f.write(f'source {bash_completion_dir}/xts_bash_completion.sh\n')
+def install_completion(user_home: Path | None = None) -> Path:
+    """Install bash tab completion where every bash-completion version finds it.
+
+    Installs made with pip or uv already carry the file, but a tool's own
+    folder is only searched by bash-completion 2.12 and later.
+
+    Returns:
+        Path: The file written.
+    """
+    user_home = user_home or Path.home()
+    data_home = Path(os.getenv('XDG_DATA_HOME') or user_home / '.local' / 'share')
+    target = data_home / 'bash-completion' / 'completions' / 'xts'
+    script = importlib_resources.files(xts_core).joinpath('data/bash-completion/xts').read_text(encoding='utf-8')
+    # Earlier versions sourced this copy from .bashrc: keep it current.
+    old_copy = user_home / '.bash_completion.d' / 'xts_bash_completion.sh'
+    for path in (target, old_copy) if old_copy.exists() else (target,):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, encoding='utf-8') as tmp:
+            tmp.write(script)
+        os.replace(tmp.name, path)
+    return target
+
 
 if __name__ == '__main__':
     main()
