@@ -188,9 +188,10 @@ def check_runnable(text: str, source: str) -> None:
         # map with a `command` key is a command and any other map is a group.
         # Every entry of a group it keeps must be a map, or it stops every
         # command in the file.
-        command = node.get("command")
-        if command:
-            name = " ".join(path)
+        if "command" in node:
+            command, name = node["command"], " ".join(path)
+            if not command:
+                raise ValueError(f'{source}: the command of "{name}" is empty')
             lines = command if isinstance(command, list) else [command]
             if not all(isinstance(line, str) for line in lines):
                 raise ValueError(f'{source}: the command of "{name}" must be text '
@@ -211,15 +212,16 @@ def check_runnable(text: str, source: str) -> None:
         return total
 
     def section_commands(name, section) -> int:
-        # A top-level section with no command in it is dropped whole, so
-        # nothing inside it is read; one with commands is read strictly.
-        if name == "description" or not isinstance(section, dict):
+        # A top-level section with no `command` key in it is dropped whole,
+        # so nothing inside it is read; any other section is read strictly.
+        if name == "description" or not has_command_key(section):
             return 0
-        try:
-            found = count_commands(section, (str(name),), strict=False)
-        except ValueError:
-            found = 1
-        return count_commands(section, (str(name),), strict=True) if found else 0
+        return count_commands(section, (str(name),), strict=True)
+
+    def has_command_key(node) -> bool:
+        # xts keeps a section that has a `command` key anywhere in it
+        return isinstance(node, dict) and (
+            "command" in node or any(has_command_key(child) for child in node.values()))
 
     if not isinstance(config, dict) or not sum(
             section_commands(name, section) for name, section in config.items()):
