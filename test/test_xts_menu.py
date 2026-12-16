@@ -246,3 +246,13 @@ def test_a_narrow_terminal_puts_descriptions_under_their_names(run, monkeypatch)
     lines = run("demo-board", "board")[1].splitlines()
     flash = lines.index("  flash")
     assert lines[flash + 1] == "    Write an image to"
+
+
+def test_a_command_may_be_an_empty_string_or_list(capsys):
+    node = {"empty": {"command": ""}, "none": {"command": []},
+            "group": {"description": "Not a command", "inner": {"command": []}}}
+    assert list(xts_menu.choices(node)) == ["empty", "none", "group"]
+    assert xts_menu.is_group(node["group"]) and not xts_menu.is_group(node["none"])
+    xts_menu.print_group_menu(["demo"], {"only": {"command": ""}})
+    xts_menu.print_tree(["demo"], {"only": {"command": []}})
+    assert capsys.readouterr().out.count("only") == 2

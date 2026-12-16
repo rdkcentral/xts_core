@@ -182,13 +182,13 @@ def print_main_menu() -> None:
 
 def is_group(node) -> bool:
     """Return True if a node holds commands but is not a command itself."""
-    return isinstance(node, dict) and not node.get('command') and bool(choices(node))
+    return isinstance(node, dict) and 'command' not in node and bool(choices(node))
 
 
 def choices(node: dict) -> dict:
     """Return the commands and groups directly below a node."""
     return {str(name): child for name, child in node.items()
-            if isinstance(child, dict) and (child.get('command') or is_group(child))}
+            if isinstance(child, dict) and ('command' in child or is_group(child))}
 
 
 def _print_heading(console: Console, path: list[str], node: dict) -> None:
