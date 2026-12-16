@@ -27,7 +27,9 @@ Install: `uv tool install git+https://github.com/rdkcentral/xts_core.git@2.0.0`.
 
 ## Layout
 
-One `test.xts` per module, beside its code. xts runs files only through aliases, so a run always names its project: use `<repo>-<module>`, unique on the machine. xts caches the file, so after editing run `xts alias refresh <repo>-<module>`. Suites are `core` (L1-L3), `integration` (L4) and `e2e` (L5) where they exist, plus `list`. They live under the project's alias (`xts <repo>-<module> test core`), not the `xts core` namespace. Levels follow the [Brick Model test strategy](https://github.com/rdkcentral/rdk-halif-aidl/wiki/Whitepaper:-Test-strategy-in-the-Brick-Model-%E2%80%94-a-failure-becomes-a-brick-test).
+One `test.xts` per module, beside its code. xts runs files only through aliases, so a run always names its project: use `<repo>-<module>`, unique on the machine. xts caches the file, so after editing run `xts alias refresh <repo>-<module>`. Suites are `core` (L1-L3), `integration` (L4) and `e2e` (L5) where they exist, plus `list`. They live under the project's alias (`xts <repo>-<module> test core`), not the `xts core` namespace. Levels follow the [Brick Model test strategy](https://github.com/rdkcentral/rdk-halif-aidl/wiki/Whitepaper:-Test-strategy-in-the-Brick-Model-%E2%80%94-a-failure-becomes-a-brick-test), and are for components that run on the box.
+
+Tools (scripts, `.xts` cards, CLIs) are not components, so their suites carry no level. Name them by what they need: `fast` needs nothing outside the machine (fakes stand in for other programs) and runs on every change; `hosts` needs Docker or network, such as a throwaway server, and runs when the files it covers change and at a release. Some interfaces cannot be run end to end (a hosted service with no test instance): test your side against fakes, and say in the suite's description what is not covered, rather than skipping a test.
 
 ## Find the tests, then run them
 
@@ -60,7 +62,7 @@ Check the aliases in `xts --help` for the `xts ut-core`, `xts raft` and `xts all
 
 ## Writing a test.xts
 
-Each suite has a `description` starting with its level, a `level`, `covers`, and optionally `serial: true`. Listing is a command in the file, not an xts feature.
+Each suite has a `description` starting with its level, a `level`, `covers`, and optionally `serial: true`. A tool's suite has no `level`; its description starts with `Fast:` or `Hosts:`. Listing is a command in the file, not an xts feature.
 
 ```yaml
 test:
