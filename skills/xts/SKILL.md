@@ -67,9 +67,8 @@ Each suite has a `description` starting with its level, a `level`, `covers`, and
 ```yaml
 test:
   description: Runner table and dev tools
-  core:
-    description: "L1-L3: runner table and dev tools"
-    level: L1-L3
+  fast:
+    description: "Fast: runner table and dev tools"
     covers: src/runners.py src/dev_tools.py
     command: pytest tests/test_runners.py --log-file=$XTS_RUN_DIR/log $@
     params: {passthrough: true}
@@ -79,6 +78,10 @@ test:
       grep -E '^  [a-z0-9_-]+:$|^    (level|covers):' test.xts
       pytest --collect-only -q tests/test_runners.py
 ```
+
+That file is for a tool, so its suite is `fast` with no level. A component's suite is `core`, with `description: "L1-L3: ..."` and `level: L1-L3`.
+
+With `params: {passthrough: true}`, xts swaps the literal text `$@` for the extra arguments anywhere in the command, including text pulled in through a YAML anchor. Where the shell's own `$@` is meant (inside a function, say), write `${@}`.
 
 Name each test as a sentence of what it checks.
 
