@@ -223,3 +223,26 @@ def test_multi_line_descriptions_wrap_as_one_paragraph(capsys, monkeypatch):
     rows = [line.split(maxsplit=1)[-1] if line.startswith("  flash") else line.strip()
             for line in lines[2:-2]]
     assert " ".join(rows) == "L1: Write an image to the board and then restart it"
+
+
+@pytest.mark.parametrize("args, shown", [
+    ((), "Tools for the demo board"),
+    (("demo-board",), "Control the board (2 commands)"),
+    (("demo-board", "board"), "Write an image to the board"),
+    (("demo-board", "--tree"), "Write an image to the board"),
+])
+def test_descriptions_stay_inside_a_narrow_terminal(run, monkeypatch, args, shown):
+    monkeypatch.setenv("COLUMNS", "24")
+    out = run(*args)[1]
+    # Hints are single commands to copy, so they are left to the terminal.
+    rows = [line for line in out.splitlines()
+            if not line.startswith(("Run one with:", "See "))]
+    assert all(len(line) <= 24 and line == line.rstrip() for line in rows), out
+    assert shown in " ".join(" ".join(rows).replace("\u2502", " ").split()), out
+
+
+def test_a_narrow_terminal_puts_descriptions_under_their_names(run, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "24")
+    lines = run("demo-board", "board")[1].splitlines()
+    flash = lines.index("  flash")
+    assert lines[flash + 1] == "    Write an image to"

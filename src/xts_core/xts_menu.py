@@ -56,6 +56,7 @@ def _console(stderr: bool = False) -> Console:
 
 _LEVEL = re.compile(r'L\d(?:-L\d)?(?=:)')
 _COUNT = re.compile(r'\(\d+ commands?\)$')
+_MIN_ROOM = 20  # the fewest columns a description is wrapped beside its name
 
 
 class _Marks(NamedTuple):
@@ -95,23 +96,31 @@ def _print_rows(console: Console, rows: list[tuple[Text, Text]], width: int,
                 indent: str = '  ', wrap_indent: str | None = None) -> None:
     """Print names in one column and descriptions wrapped in the next.
 
-    Lines carry no trailing spaces, so the menu can be copied or diffed.
+    When the names leave less than _MIN_ROOM columns for the descriptions,
+    each description goes on the lines below its name instead, so no line
+    is wider than the terminal. Lines carry no trailing spaces, so the menu
+    can be copied or diffed.
     """
     wrap_indent = indent if wrap_indent is None else wrap_indent
     column = len(indent) + width + 3
-    room = max(console.width - column, 20)
+    stacked = console.width - column < _MIN_ROOM
+    if stacked:
+        column = max(len(indent) + 2, len(wrap_indent) + 1)
+    room = max(console.width - column, 1)
     for name, description in rows:
         # Keep a group's count, such as "(3 commands)", on one line.
         kept = _COUNT.sub(lambda count: count[0].replace(' ', '\0'), description.plain)
         lines = [line.replace('\0', ' ') for line in
-                 textwrap.wrap(kept, room, break_on_hyphens=False)] or ['']
+                 textwrap.wrap(kept, room, break_on_hyphens=False)]
         line = Text(indent) + name
-        if lines[0]:
+        if lines and not stacked:
             line.append(' ' * (column - len(line.plain)))
             line.append_text(description[:len(lines[0])])
+            offset, lines = len(lines[0]), lines[1:]
+        else:
+            offset = 0
         console.print(line, soft_wrap=True)
-        offset = len(lines[0])
-        for more in lines[1:]:
+        for more in lines:
             offset = description.plain.index(more, offset)
             console.print(Text(wrap_indent.ljust(column)) + description[offset:offset + len(more)],
                           soft_wrap=True)
@@ -182,12 +191,19 @@ def choices(node: dict) -> dict:
             if isinstance(child, dict) and (child.get('command') or is_group(child))}
 
 
-def _heading(path: list[str], node: dict) -> Text:
+def _print_heading(console: Console, path: list[str], node: dict) -> None:
+    """Print the command path in bold, then the node's description.
+
+    Rich keeps the space before a line break when it wraps after a double
+    space, so each wrapped line is stripped before it is printed.
+    """
     heading = Text(' '.join(['xts', *path]), style='bold')
     description = node.get('description')
     if isinstance(description, str) and description.strip():
         heading.append(f'  {_one_line(description)}', style='not bold')
-    return heading
+    for line in heading.wrap(console, console.width):
+        line.rstrip()
+        console.print(line, soft_wrap=True)
 
 
 def _name_and_description(name: str, child: dict, marks: _Marks) -> tuple[Text, Text]:
@@ -206,7 +222,7 @@ def print_group_menu(path: list[str], node: dict) -> None:
     console = _console()
     marks = _marks(console)
     prog = ' '.join(['xts', *path])
-    console.print(_heading(path, node))
+    _print_heading(console, path, node)
     console.print()
     rows = [_name_and_description(name, child, marks) for name, child in choices(node).items()]
     _print_rows(console, rows, max(len(name.plain) for name, _ in rows))
@@ -220,7 +236,7 @@ def print_tree(path: list[str], node: dict) -> None:
     """Print every command and group below an alias or group, as a tree."""
     console = _console()
     marks = _marks(console)
-    console.print(_heading(path, node))
+    _print_heading(console, path, node)
 
     def walk(node: dict, prefix: str) -> None:
         below = list(choices(node).items())
