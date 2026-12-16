@@ -210,3 +210,16 @@ def test_a_group_count_is_never_split_across_lines(run, monkeypatch):
     monkeypatch.setenv("COLUMNS", "36")
     out = run("demo-board")[1]
     assert "(2 commands)" in out and "(2\n" not in out
+
+
+def test_multi_line_descriptions_wrap_as_one_paragraph(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "40")
+    description = "L1: Write an image\nto the\tboard and then\n\nrestart it"
+    xts_menu.print_group_menu(["demo"], {"description": "Two\nlines",
+                                         "flash": {"description": description,
+                                                   "command": "true"}})
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "xts demo  Two lines"
+    rows = [line.split(maxsplit=1)[-1] if line.startswith("  flash") else line.strip()
+            for line in lines[2:-2]]
+    assert " ".join(rows) == "L1: Write an image to the board and then restart it"

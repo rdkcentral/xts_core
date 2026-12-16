@@ -72,8 +72,18 @@ def _marks(console) -> _Marks:
     return _Marks('>', '|-- ', '`-- ', '|   ')
 
 
+def _one_line(description: str) -> str:
+    """Return a description with every run of whitespace, newlines too, as one space."""
+    return ' '.join(description.split())
+
+
 def _describe(description: str, dim: bool = False) -> Text:
-    """Return a description with its leading level, such as L1-L2, coloured."""
+    """Return a description with its leading level, such as L1-L2, coloured.
+
+    A multi-line YAML description becomes one line, so _print_rows() wraps
+    the same text that it slices.
+    """
+    description = _one_line(description)
     text = Text(description, style='dim' if dim else '')
     level = _LEVEL.match(description)
     if level:
@@ -176,7 +186,7 @@ def _heading(path: list[str], node: dict) -> Text:
     heading = Text(' '.join(['xts', *path]), style='bold')
     description = node.get('description')
     if isinstance(description, str) and description.strip():
-        heading.append(f'  {description.strip()}', style='not bold')
+        heading.append(f'  {_one_line(description)}', style='not bold')
     return heading
 
 
