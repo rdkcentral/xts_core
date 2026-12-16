@@ -248,7 +248,9 @@ def test_a_narrow_terminal_puts_descriptions_under_their_names(run, monkeypatch)
     assert lines[flash + 1] == "    Write an image to"
 
 
-def test_a_command_may_be_an_empty_string_or_list(capsys):
+def test_menu_classifies_a_node_by_its_command_key(capsys):
+    # xts rejects an empty command before a menu is shown (#121); the menu
+    # still goes by the key alone, so a malformed value cannot crash it.
     node = {"empty": {"command": ""}, "none": {"command": []},
             "group": {"description": "Not a command", "inner": {"command": []}}}
     assert list(xts_menu.choices(node)) == ["empty", "none", "group"]
