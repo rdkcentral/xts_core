@@ -65,6 +65,12 @@ from pathlib import Path
 import requests
 from urllib.parse import urlparse
 
+import yaml
+try:
+    from yaml import CSafeLoader as SafeLoader
+except ImportError:
+    from yaml import SafeLoader
+
 try:
     from . import utils
 except:
@@ -163,6 +169,82 @@ def _cache_name_for_local_file(src: Path) -> str:
         return f"{base}.{h}.xts"
     return f"{src.name}.{h}.xts"
 
+def check_runnable(text: str, source: str) -> None:
+    """
+    Raise ValueError when xts could not run any command from this text.
+
+    This is looser than `xts validate`: a section xts ignores is allowed.
+    """
+    try:
+        config = yaml.load(text, SafeLoader)
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: a date that does not exist
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark else ""
+        problem = getattr(exc, "problem", None) or str(exc) or "cannot be parsed"
+        raise ValueError(f"{source} is not valid YAML{where}: {problem}") from exc
+
+    def count_commands(node, path: tuple, strict: bool) -> int:
+        # Read the way yaml_runner reads the file: it skips `description`, a
+        # map with a `command` key is a command and any other map is a group.
+        # Every entry of a group it keeps must be a map, or it stops every
+        # command in the file.
+        if "command" in node:
+            command, name = node["command"], " ".join(path)
+            if not command:
+                raise ValueError(f'{source}: the command of "{name}" is empty')
+            lines = command if isinstance(command, list) else [command]
+            if not all(isinstance(line, str) for line in lines):
+                raise ValueError(f'{source}: the command of "{name}" must be text '
+                                 "or a list of text")
+            params = node.get("params")
+            if params and not isinstance(params, dict):
+                raise ValueError(f'{source}: the params of "{name}" must be a map')
+            return 1
+        total = 0
+        for key, child in node.items():
+            if key == "description":
+                continue
+            if key == "":
+                raise ValueError(f'{source}: a command or group in "{" ".join(path)}" has no name')
+            if not isinstance(key, str):
+                # YAML reads 1 or true as a number or a boolean, which argparse cannot use
+                raise ValueError(f'{source}: "{" ".join((*path, str(key)))}" needs a name in '
+                                 'quotes, such as "1"')
+            if isinstance(child, dict):
+                total += count_commands(child, (*path, str(key)), strict)
+            elif strict:
+                raise ValueError(f'{source}: "{" ".join((*path, str(key)))}" must be '
+                                 "a command or a group")
+        return total
+
+    def section_commands(name, section) -> int:
+        # A top-level section with no `command` key in it is dropped whole,
+        # so nothing inside it is read; any other section is read strictly.
+        if name == "description" or not has_command_key(section):
+            return 0
+        if not isinstance(name, str):
+            raise ValueError(f'{source}: "{name}" needs a name in quotes, such as "1"')
+        return count_commands(section, (str(name),), strict=True)
+
+    def has_command_key(node) -> bool:
+        # xts keeps a section that has a `command` key anywhere in it
+        return isinstance(node, dict) and (
+            "command" in node or any(has_command_key(child) for child in node.values()))
+
+    if not isinstance(config, dict) or not sum(
+            section_commands(name, section) for name, section in config.items()):
+        raise ValueError(f"{source} has no commands")
+
+
+def _check_file(path: Path) -> None:
+    """Raise ValueError when a local file could not be run."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not a UTF-8 text file") from exc
+    check_runnable(text, str(path))
+
+
 def fetch_url_to_cache(url):
     """Fetch a remote .xts file and store it in the cache.
 
@@ -186,7 +268,8 @@ def fetch_url_to_cache(url):
     print(f"Fetching remote .xts config from: {url}")
     r = requests.get(url)
     r.raise_for_status()
-    
+    check_runnable(r.text, url)  # before it replaces a working copy
+
     with open(cached_path, "w", encoding="utf-8") as f:
         f.write(r.text)
 
@@ -203,6 +286,7 @@ def cache_local_file_to_cache(src: Path) -> str:
     src = src.expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Local file not found: {src}")
+    _check_file(src)  # before it replaces a working copy
 
     cache_name = _cache_name_for_local_file(src)
     dst = Path(CACHE_DIR) / cache_name
@@ -357,6 +441,9 @@ def add_alias_from_input(input_value: str, name: str | None) -> list[tuple[str, 
 
         prefix = name or p.name
 
+        for f in xts_files:  # check them all first, so a bad one adds none
+            _check_file(f)
+
         for f in xts_files:
             base = _default_name_from_file(f)
             alias_name = f"{prefix}/{base}"
@@ -507,7 +594,7 @@ def run_alias_builtin(alias_parser, on_add=None) -> int:
             try:
                 added = add_alias_from_input(input_value, args_dict.get('name',None))
             except (FileNotFoundError, ValueError) as e:
-                alias_parser.error(str(e))
+                sys.stderr.write(f"error: {e}\n")
                 return 2
             except Exception as e:
                 utils.error(f"Failed to add alias: {str(e)}")
