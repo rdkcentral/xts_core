@@ -334,11 +334,20 @@ class XTS():
         except ValueError as exc:
             raise not_a_command from exc
         node = self._command_sections
-        for word in words:
+        for index, word in enumerate(words):
             if not isinstance(node.get(word), dict):
                 raise not_a_command
             node = node[word]
             if 'command' in node:
+                command = node['command']
+                commands = [command] if isinstance(command, str) else command
+                if (not isinstance(commands, list)
+                        or not all(isinstance(item, str) for item in commands)
+                        or not any(item.strip() for item in commands)):
+                    raise not_a_command
+                params = node.get('params')
+                if index + 1 < len(words) and not (isinstance(params, dict) and params.get('passthrough')):
+                    raise not_a_command
                 return words
         raise not_a_command
 

@@ -468,3 +468,41 @@ def test_validate_accepts_on_add_naming_a_command_in_the_file(on_add_file):
     with pytest.raises(SystemExit) as result:
         XTS()._run_validate_command([str(on_add_file)])
     assert result.value.code == 0
+
+
+@pytest.mark.parametrize("command", ["''", "[]", "'   '", "['', '  ']"])
+def test_validate_rejects_on_add_pointing_to_an_empty_command(tmp_path, capsys, command):
+    card = tmp_path / "empty.xts"
+    card.write_text(f"on_add: setup\nsetup:\n  command: {command}\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        XTS()._run_validate_command([str(card)])
+    assert result.value.code == 1
+    assert "on_add must name a command" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("params", ["", "    params: {passthrough: false}\n"])
+def test_validate_rejects_on_add_arguments_without_passthrough(tmp_path, capsys, params):
+    card = tmp_path / "no-passthrough.xts"
+    card.write_text("on_add: skills install extra\nskills:\n  install:\n"
+                    "    command: echo installed\n" + params, encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        XTS()._run_validate_command([str(card)])
+    assert result.value.code == 1
+    assert "on_add must name a command" in capsys.readouterr().out
+
+
+def test_on_add_with_arguments_runs_when_passthrough_is_enabled(on_add_file, monkeypatch, tmp_path):
+    on_add_file.write_text(ON_ADD_XTS.replace("on_add: skills install",
+                                               "on_add: skills install extra"), encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        XTS()._run_validate_command([str(on_add_file)])
+    assert result.value.code == 0
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core", "--yes") == 0
+    assert (tmp_path / "installed.log").read_text() == "installed extra\n"
+
+
+def test_alias_add_rejects_invalid_on_add_before_running(on_add_file, monkeypatch, tmp_path):
+    on_add_file.write_text(ON_ADD_XTS.replace("on_add: skills install", "on_add: skills install extra")
+                           .replace("passthrough: true", "passthrough: false"), encoding="utf-8")
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core", "--yes") == 1
+    assert _installs(tmp_path) == 0
