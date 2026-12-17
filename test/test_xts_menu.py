@@ -25,6 +25,7 @@ import json
 import sys
 
 import pytest
+from rich.cells import cell_len
 
 from xts_core import xts_alias, xts_menu
 from xts_core.xts import XTS
@@ -89,6 +90,16 @@ def test_main_menu_still_shows_when_an_alias_cannot_be_read(run):
     assert "demo-board   Cannot be read: " in out
 
 
+def test_main_menu_aligns_unicode_alias_names(run):
+    source = run.home / "unicode.xts"
+    source.write_text("description: Unicode alias\nrun:\n  command: echo hi\n", encoding="utf-8")
+    xts_alias.add_alias_from_input(str(source), "固件工具套件")
+    lines = run()[1].splitlines()
+    wide = next(line for line in lines if "固件工具套件" in line)
+    normal = next(line for line in lines if "demo-board" in line)
+    assert cell_len(wide[:wide.index("Unicode alias")]) == cell_len(normal[:normal.index("Tools")])
+
+
 @pytest.mark.parametrize("args, name", [
     ((), "board"),
     (("board",), "flash"),
@@ -109,6 +120,34 @@ def test_long_descriptions_wrap_in_their_column(run, monkeypatch):
     lines = run("demo-board", "board")[1].splitlines()
     wrapped = lines[lines.index(next(x for x in lines if x.startswith("  flash"))) + 1]
     assert wrapped.startswith(" " * 10) and wrapped.strip()
+
+
+@pytest.mark.parametrize("tree", [False, True])
+def test_unicode_names_and_descriptions_fit_and_align(capsys, monkeypatch, tree):
+    monkeypatch.setenv("COLUMNS", "30")
+    node = {
+        "固件": {"description": "将最新的固件镜像写入开发板然后重新启动设备", "command": "true"},
+        "flash": {"description": "L1: Write firmware safely", "command": "true"},
+    }
+    if tree:
+        xts_menu.print_tree(["demo"], node)
+    else:
+        xts_menu.print_group_menu(["demo"], node)
+    lines = capsys.readouterr().out.splitlines()
+    rows = [line for line in lines if not line.startswith(("Run one with:", "See "))]
+    assert all(cell_len(line) <= 30 for line in rows)
+    first = next(line for line in rows if "将" in line)
+    second = next(line for line in rows if "L1:" in line)
+    assert cell_len(first[:first.index("将")]) == cell_len(second[:second.index("L1:")])
+
+
+def test_unicode_description_retains_level_style(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "40")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    xts_menu.print_group_menu(["demo"], {
+        "flash": {"description": "L1: 将固件写入开发板", "command": "true"}})
+    assert "\x1b[35mL1\x1b[0m" in capsys.readouterr().out
 
 
 def test_unknown_command_names_the_word_and_the_valid_ones(run):

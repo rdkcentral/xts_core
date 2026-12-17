@@ -36,6 +36,7 @@ try:
 except ImportError:
     from yaml import SafeLoader
 from rich.console import Console
+from rich.cells import cell_len
 from rich.text import Text
 
 from xts_core import xts_alias
@@ -102,29 +103,40 @@ def _print_rows(console: Console, rows: list[tuple[Text, Text]], width: int,
     can be copied or diffed.
     """
     wrap_indent = indent if wrap_indent is None else wrap_indent
-    column = len(indent) + width + 3
+    column = cell_len(indent) + width + 3
     stacked = console.width - column < _MIN_ROOM
     if stacked:
-        column = max(len(indent) + 2, len(wrap_indent) + 1)
+        column = max(cell_len(indent) + 2, cell_len(wrap_indent) + 1)
     room = max(console.width - column, 1)
     for name, description in rows:
         # Keep a group's count, such as "(3 commands)", on one line.
-        kept = _COUNT.sub(lambda count: count[0].replace(' ', '\0'), description.plain)
-        lines = [line.replace('\0', ' ') for line in
-                 textwrap.wrap(kept, room, break_on_hyphens=False)]
+        if description.plain.isascii():
+            kept = _COUNT.sub(lambda count: count[0].replace(' ', '\0'), description.plain)
+            pieces = [piece.replace('\0', ' ') for piece in
+                      textwrap.wrap(kept, room, break_on_hyphens=False)]
+            lines, offset = [], 0
+            for piece in pieces:
+                offset = description.plain.index(piece, offset)
+                lines.append(description[offset:offset + len(piece)])
+                offset += len(piece)
+        else:
+            placeholder = next(chr(code) for code in range(0xe000, 0xf900)
+                               if chr(code) not in description.plain)
+            kept = description.copy()
+            kept.plain = _COUNT.sub(lambda count: count[0].replace(' ', placeholder), kept.plain)
+            lines = kept.wrap(console, room)
+            for wrapped in lines:
+                wrapped.plain = wrapped.plain.replace(placeholder, ' ')
+                wrapped.rstrip()
+            lines = [wrapped for wrapped in lines if wrapped.plain]
         line = Text(indent) + name
         if lines and not stacked:
-            line.append(' ' * (column - len(line.plain)))
-            line.append_text(description[:len(lines[0])])
-            offset, lines = len(lines[0]), lines[1:]
-        else:
-            offset = 0
+            line.append(' ' * (column - line.cell_len))
+            line.append_text(lines.pop(0))
         console.print(line, soft_wrap=True)
         for more in lines:
-            offset = description.plain.index(more, offset)
-            console.print(Text(wrap_indent.ljust(column)) + description[offset:offset + len(more)],
-                          soft_wrap=True)
-            offset += len(more)
+            padding = wrap_indent + ' ' * max(0, column - cell_len(wrap_indent))
+            console.print(Text(padding) + more, soft_wrap=True)
 
 
 def _hint(console: Console, message: str) -> None:
@@ -161,7 +173,7 @@ def print_main_menu() -> None:
     console = _console()
     aliases = sorted(xts_alias.load_aliases().items())
     rows = [(name, *_alias_description(alias_info)) for name, alias_info in aliases]
-    width = max(len(name) for name in [*BUILT_INS, *(row[0] for row in rows)])
+    width = max(cell_len(name) for name in [*BUILT_INS, *(row[0] for row in rows)])
 
     console.print(Text(f'xts {_version()}'.strip(), style='bold'))
     console.print('Run the commands in your .xts files.\n')
@@ -225,7 +237,7 @@ def print_group_menu(path: list[str], node: dict) -> None:
     _print_heading(console, path, node)
     console.print()
     rows = [_name_and_description(name, child, marks) for name, child in choices(node).items()]
-    _print_rows(console, rows, max(len(name.plain) for name, _ in rows))
+    _print_rows(console, rows, max(name.cell_len for name, _ in rows))
     console.print()
     _hint(console, f'Run one with: {prog} <name>')
     if any(is_group(child) for child in choices(node).values()):
@@ -241,7 +253,7 @@ def print_tree(path: list[str], node: dict) -> None:
     def walk(node: dict, prefix: str) -> None:
         below = list(choices(node).items())
         rows = [_name_and_description(name, child, marks) for name, child in below]
-        width = max(len(name.plain) for name, _ in rows)
+        width = max(name.cell_len for name, _ in rows)
         for index, ((name, description), (_, child)) in enumerate(zip(rows, below)):
             last = index == len(below) - 1
             under = prefix + ('    ' if last else marks.pipe)
