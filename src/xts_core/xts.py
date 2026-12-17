@@ -33,12 +33,10 @@ defined within an XTS configuration file (`.xts` extension). It allows for:
 The script utilizes the `yaml_runner` module to handle configuration
 parsing and command execution.
 """
-import argparse
 import os
 import re
 import shlex
 import sys
-from pathlib import Path
 
 import yaml
 try:
@@ -56,16 +54,16 @@ except ImportError:
     from xts_core.plugins import XTSAllocatorClient
 
 try:
-    from .utils import info, error, warning, is_url
+    from .utils import error, info, warning
 except ImportError:
-    from xts_core.utils import info, error, warning, is_url
+    from xts_core.utils import error, info, warning
 
 try:
-    from . import xts_alias
+    from . import xts_alias, xts_menu
     from .demo import run_demo
     from .create import run_create
 except ImportError:
-    from xts_core import xts_alias
+    from xts_core import xts_alias, xts_menu
     from xts_core.demo import run_demo
     from xts_core.create import run_create
 
@@ -73,8 +71,6 @@ try:
     from .xts_arg_parser import XTSArgumentParser
 except ImportError:
     from xts_core.xts_arg_parser import XTSArgumentParser
-
-from xts_core.xts_rich_help_formatter import XTSRichHelpFormatter
 
 
 class XTS():
@@ -130,7 +126,7 @@ class XTS():
                     self._command_sections = self._get_command_sections()
             except PermissionError:
                 error(f'Could not read xts config: {config}')
-            except yaml.scanner.ScannerError as e:
+            except yaml.scanner.ScannerError:
                 error(f'The xts file is incorrectly formatted: {config}')
         else:
             error('xts config specified does not exist')    
@@ -184,9 +180,7 @@ class XTS():
         Returns:
             list[str]: Remaining args starting with the command name, e.g. ["run", ...].
         """
-        first_arg_parser = XTSArgumentParser(prog='xts',
-                                             formatter_class=XTSRichHelpFormatter,
-                                             add_help=False)
+        first_arg_parser = XTSArgumentParser(prog='xts', add_help=False)
         first_arg_subparsers = first_arg_parser.add_subparsers(dest='alias_name',
                                                                metavar='')
         known_aliases = sorted(list(xts_alias.load_aliases()))
@@ -315,6 +309,36 @@ class XTS():
             print(str(exc))
             raise SystemExit(1) from exc
     
+    def _show_menu_if_not_a_command(self, alias:str, arguments:list[str]):
+        """Show a menu when the arguments name a group rather than a command.
+
+        Raises:
+            SystemExit: 0 for --help or --tree, 2 when no command or an unknown
+                one is given.
+        """
+        path = [alias]
+        node = {**self._command_sections,
+                'description': (self._xts_config or {}).get('description')}
+        for word in arguments:
+            if word in ('-h', '--help'):
+                xts_menu.print_group_menu(path, node)
+                raise SystemExit(0)
+            if word == '--tree':
+                xts_menu.print_tree(path, node)
+                raise SystemExit(0)
+            if word.startswith('-'):
+                return
+            below = xts_menu.choices(node)
+            if word not in below:
+                xts_menu.print_unknown(path, word, list(below))
+                raise SystemExit(2)
+            path.append(word)
+            node = below[word]
+            if not xts_menu.is_group(node):
+                return
+        xts_menu.print_group_menu(path, node)
+        raise SystemExit(2)
+
     def _find_on_add(self) -> list[str] | None:
         """
         Return the loaded file's on_add command as arguments, or None if it has none.
@@ -399,6 +423,8 @@ class XTS():
         resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias)
         # load xts config remove alias name from argv before parsing
         self.xts_config = resolved_xts_path
+        if self._command_sections and not os.getenv('_XTS_COMPLETE'):
+            self._show_menu_if_not_a_command(alias, arguments)
         try:
             raise SystemExit(self._run_alias_command(alias, arguments))
         except Exception as e:
@@ -432,9 +458,13 @@ class XTS():
         if os.getenv('_XTS_COMPLETE'):
             self._run_completion(parser)
             raise SystemExit(0)
-        if len(sys.argv) <= 1:
-            parser.print_help()
+        if len(sys.argv) <= 1 or sys.argv[1] in ('-h', '--help'):
+            xts_menu.print_main_menu()
             raise SystemExit(0)
+        known = [*sorted(xts_alias.load_aliases()), *xts_menu.BUILT_INS]
+        if sys.argv[1] not in known:
+            xts_menu.print_unknown([], sys.argv[1], known)
+            raise SystemExit(2)
         args, remaining_args = parser.parse_known_args()
         args = vars(args)
         alias_name = args.get('alias_name')
@@ -450,9 +480,6 @@ class XTS():
                 raise SystemExit(0)
             case 'create':
                 raise SystemExit(run_create(args.get('path')))
-            case None|'alias_name':
-                parser.print_help()
-                raise SystemExit(0)
             case _:
                 self._run_yaml_runner(alias_name, remaining_args)
 

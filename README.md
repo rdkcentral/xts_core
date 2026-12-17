@@ -146,6 +146,33 @@ To see available commands for an alias:
 xts myalias --help
 ```
 
+### Menus
+
+`xts` lists your aliases and the built-in commands. `xts <alias>` and `xts <alias> <group>` list what is inside, and exit with code 2 because no command ran; add `--help` to exit with 0. A group is marked `▸` with how many commands it holds.
+
+`xts <alias> --tree`, or `xts <alias> <group> --tree`, shows every group and command below it at once, and exits with 0:
+
+```
+xts cec
+├── build ▸   Build the VTS binaries (3 commands)
+│   ├── linux   Build for a Linux target with the host compiler
+│   ├── arm     Build for an Arm target; source the cross toolchain first
+│   └── clean   Remove the test objects
+└── test ▸    HDMI-CEC VTS suites (2 commands)
+    ├── core      L1-L2: every HAL function, on a device with no CEC device connected
+    └── scripts   L1: the host scripts' exit codes, with no device
+```
+
+In a terminal, commands are cyan, groups yellow, a leading test level such as `L1-L2:` magenta, and hints dim. Output is plain text when piped or when `NO_COLOR` is set.
+
+An alias is shown with the `description` at the top of its `.xts` file, or with the file's location when it has none:
+
+```yaml
+description: Tools for the demo board
+run:
+  ...
+```
+
 ### Validate an .xts File
 
 Use the built-in validator to check YAML syntax for an `.xts` file without running it:

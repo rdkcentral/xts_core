@@ -29,7 +29,7 @@ def test_create_wizard_writes_xts_file(monkeypatch, tmp_path):
         "n",
         "n",
     ])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
 
     assert run_create(str(output_file)) == 0
     assert yaml.safe_load(output_file.read_text(encoding="utf-8")) == {
@@ -57,7 +57,7 @@ def test_create_wizard_adds_xts_extension_and_alias(monkeypatch, tmp_path):
         "y",
         "greeting",
     ])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
     monkeypatch.setattr(
         xts_alias,
         "add_alias_from_input",
@@ -82,8 +82,9 @@ def test_create_wizard_requires_output_path_and_section(monkeypatch, tmp_path):
         "Say hello",
         "echo hello",
         "n",
+        "n",
     ])
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
 
     assert run_create() == 0
     assert output_file.exists()
@@ -94,7 +95,7 @@ def test_create_wizard_does_not_overwrite_without_confirmation(monkeypatch, tmp_
 
     output_file = tmp_path / "existing.xts"
     output_file.write_text("original", encoding="utf-8")
-    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
 
     assert run_create(str(output_file)) == 1
     assert output_file.read_text(encoding="utf-8") == "original"
@@ -172,68 +173,38 @@ def test_resolve_file_path(mock_alias_config, tmp_path):
 # (Reuse or expand previous error handling tests here)
 
 # --- Error Handling Tests (from test_xts_error_handling.py) ---
-def test_missing_alias(monkeypatch, mock_alias_config):
+def test_missing_alias(monkeypatch, mock_alias_config, capsys):
     """Test running XTS with a missing alias."""
-    # Remove all aliases before test
-    aliases = load_aliases()
-    for alias in list(aliases.keys()):
-        remove_alias(alias)
-    with patch('sys.stdout', new_callable=StringIO) as mock_stdout:
-        sys.argv = ['xts', 'unknownalias']
-        try:
-            from xts_core.xts import XTS
-            XTS()._parse_first_arg()
-        except SystemExit:
-            pass
-        output = mock_stdout.getvalue()
-        assert "Unknown alias" in output or "error" in output.lower()
+    monkeypatch.setattr(sys, "argv", ["xts", "unknownalias"])
+    with pytest.raises(SystemExit) as excinfo:
+        XTS().run()
+    assert excinfo.value.code == 2
+    assert '"unknownalias" is not an alias' in capsys.readouterr().err
 
 
-def test_demo_builtin_runs_interactive_demo(monkeypatch, tmp_path):
-    """Test that xts demo runs the interactive demo flow."""
-    demo_file = tmp_path / 'hello_world.xts'
-    demo_file.write_text('run:\n  hello_world:\n    command: echo "hello world"\n', encoding='utf-8')
+def test_demo_builtin_runs_interactive_demo(monkeypatch, mock_alias_config, capfd):
+    """Test that xts demo adds the example alias and runs its command."""
+    example = mock_alias_config / 'hello_world.xts'
+    example.write_text('run:\n  hello_world:\n    command: echo "hello world"\n', encoding='utf-8')
 
-    monkeypatch.setattr('xts_core.xts_alias.add_alias_from_input', lambda path, name: [(name, str(path))])
-    monkeypatch.setattr('xts_core.xts_alias.list_aliases', lambda: None)
-    monkeypatch.setattr('xts_core.xts_alias.refresh_alias', lambda name: (name, str(demo_file)))
-    monkeypatch.setattr('xts_core.xts_alias.remove_alias', lambda name: True)
+    def fake_fetch(url):
+        assert url.endswith('hello_world.xts')
+        return str(example)
 
-    class FakeRunner:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def run(self, args):
-            assert args == ['run', 'hello_world']
-            return (None, None, [0])
-
-    monkeypatch.setattr('xts_core.xts.YamlRunner', FakeRunner)
+    monkeypatch.setattr('xts_core.xts_alias.fetch_url_to_cache', fake_fetch)
     monkeypatch.setattr('builtins.input', lambda prompt='': '')
-    monkeypatch.setattr('xts_core.xts.XTS._find_demo_example_config', lambda self: str(demo_file))
+    monkeypatch.setattr(sys, 'argv', ['xts', 'demo'])
 
-    with patch('sys.stdout', new_callable=StringIO) as mock_stdout:
-        sys.argv = ['xts', 'demo']
-        from xts_core.xts import XTS
-        with pytest.raises(SystemExit) as excinfo:
-            XTS().run()
-        assert excinfo.value.code == 0
-        output = mock_stdout.getvalue()
-        assert 'Welcome to the XTS interactive demo' in output
-        assert 'Section 1: Alias help command.' in output
-        assert 'Command: xts --alias --help' in output
-        assert 'Section 2: Add a demo alias for the example file.' in output
-        assert 'Command: xts --alias --add' in output
-        assert 'Section 3: List available aliases.' in output
-        assert 'Command: xts --alias --list' in output
-        assert 'Section 4: Run the demo alias command.' in output
-        assert 'Command: xts demo-example run hello_world' in output
-        assert 'Section 5: Remove the demo alias.' in output
-        assert 'Command: xts --alias --remove demo-example' in output
-        assert 'Section 6: Refresh the demo alias.' in output
-        assert 'Command: xts --alias --refresh demo-example' in output
-        assert 'demo-example ->' in output
-        assert 'Removed alias: demo-example' in output
-        assert 'Demo finished. You can now add your own aliases' in output
+    with pytest.raises(SystemExit) as excinfo:
+        XTS().run()
+
+    output = capfd.readouterr().out
+    assert excinfo.value.code == 0
+    assert 'Welcome to the XTS interactive demo' in output
+    assert 'COMMAND TO EXECUTE: xts example run hello_world' in output
+    assert '\nhello world\n' in output
+    assert 'Demo finished' in output
+    assert 'example' in load_aliases()
 
 
 def test_malformed_xts_file(monkeypatch, mock_alias_config, tmp_path):
