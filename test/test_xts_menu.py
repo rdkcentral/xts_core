@@ -67,6 +67,13 @@ def run(monkeypatch, tmp_path, capfd):
     return _run
 
 
+@pytest.fixture
+def forced_color(monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+
+
 @pytest.mark.parametrize("args", [(), ("--help",), ("-h",)])
 def test_main_menu_lists_aliases_by_their_own_description(run, args):
     code, out, err = run(*args)
@@ -141,10 +148,8 @@ def test_unicode_names_and_descriptions_fit_and_align(capsys, monkeypatch, tree)
     assert cell_len(first[:first.index("将")]) == cell_len(second[:second.index("L1:")])
 
 
-def test_unicode_description_retains_level_style(capsys, monkeypatch):
+def test_unicode_description_retains_level_style(capsys, monkeypatch, forced_color):
     monkeypatch.setenv("COLUMNS", "40")
-    monkeypatch.setenv("FORCE_COLOR", "1")
-    monkeypatch.setenv("TERM", "xterm-256color")
     xts_menu.print_group_menu(["demo"], {
         "flash": {"description": "L1: 将固件写入开发板", "command": "true"}})
     assert "\x1b[35mL1\x1b[0m" in capsys.readouterr().out
@@ -194,9 +199,7 @@ def test_groups_are_marked_with_how_many_commands_they_hold(run):
     assert "\u25b8" not in run("demo-board", "board")[1]
 
 
-def test_levels_names_and_hints_are_coloured_on_a_terminal(run, monkeypatch):
-    monkeypatch.setenv("FORCE_COLOR", "1")
-    monkeypatch.setenv("TERM", "xterm-256color")
+def test_levels_names_and_hints_are_coloured_on_a_terminal(run, forced_color):
     out = run("demo-board", "board")[1]
     assert "\x1b[35mL1\x1b[0m" in out          # the level, magenta
     assert "  \x1b[36mflash" in out             # a command, cyan
