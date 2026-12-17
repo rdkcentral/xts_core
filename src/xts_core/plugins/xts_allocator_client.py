@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
 import os
 import requests
 import sys
@@ -474,12 +475,19 @@ class XTSAllocatorClient(BaseXTSPlugin):
         Add a new slot to the allocator server.
 
         Args:
-            args (list): Command-line arguments.
+            server (str): Allocator server URL.
+            rack_name (str): Name of the rack.
+            slot_name (str): Name of the slot.
+            platform (str): Platform type for the slot.
+            owner_email (str or None): Email address of the slot owner.
+            state (str, optional): State of the slot. Defaults to ''.
+            description (str, optional): Description of the slot. Defaults to ''.
+            tags (list of str, optional): List of tags for the slot. Defaults to [].
+            config (str or None, optional): Path to a YAML or JSON slot configuration file. Defaults to None.
         '''
 
         configuration = None
         if config:
-            import json, yaml
             try:
                 if config.endswith(('.yaml', '.yml')):
                     with open(config, 'r') as f:
@@ -488,10 +496,17 @@ class XTSAllocatorClient(BaseXTSPlugin):
                     with open(config, 'r') as f:
                         configuration = json.load(f)
                 else:
-                    plugin_utils.warning(f"Unsupported config format for file: {config}")
-            except Exception as e:
-                plugin_utils.error(f"Failed to load configuration file: {e}")
-                configuration = None
+                    plugin_utils.warning(f'Unsupported config format for file: {config}')
+            except FileNotFoundError as e:
+                plugin_utils.error(f'Configuration file not found: {e}')
+            except PermissionError as e:
+                plugin_utils.error(f'Permission denied when accessing configuration file: {e}')
+            except OSError as e:
+                plugin_utils.error(f'I/O error when accessing configuration file: {e}')
+            except yaml.YAMLError as e:
+                plugin_utils.error(f'YAML parsing error in configuration file: {e}')
+            except json.JSONDecodeError as e:
+                plugin_utils.error(f'JSON parsing error in configuration file: {e}')
 
         payload = {
             'rackName': rack_name,
@@ -503,9 +518,12 @@ class XTSAllocatorClient(BaseXTSPlugin):
             'owner_email': owner_email,
         }
 
-        if configuration:
-            payload['configuration'] = configuration
-            
+        if configuration is not None:
+            if isinstance(configuration, dict):
+                payload['configuration'] = configuration
+            else:
+                plugin_utils.warning(f'Configuration loaded from {config} is not a dictionary and will be ignored.')
+
         response = self._send_request('POST', f'{server}/add_slot', payload)
         if response:
             plugin_utils.info(response.get('message'))
