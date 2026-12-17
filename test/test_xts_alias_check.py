@@ -101,6 +101,19 @@ def test_one_bad_file_in_a_folder_adds_none(run, tmp_path):
     assert xts_alias.load_aliases() == {}
 
 
+def test_invalid_alias_does_not_run_its_setup_command(run, tmp_path):
+    marker = tmp_path / "ran"
+    source = tmp_path / "setup.xts"
+    source.write_text(
+        f"on_add: setup run\nsetup:\n  run:\n    command: touch {marker}\n"
+        "bad:\n  command: ''\n",
+        encoding="utf-8",
+    )
+    assert run("alias", "add", source, "--yes")[0] == 2
+    assert not marker.exists()
+    assert xts_alias.load_aliases() == {}
+
+
 @pytest.mark.parametrize("extra", [
     "other: [1, 2]\n",
     "notes:\n  owner:\n    - me\n",
