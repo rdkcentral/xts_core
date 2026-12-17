@@ -147,6 +147,13 @@ xts demo
 
 It will add a sample alias from `examples/hello_world.xts`, list the alias, and execute the example `hello_world` command.
 
+### Tab Completion
+
+In bash, press Tab to complete aliases, groups and commands. Installing xts installs it; open a new terminal to use it. It needs the `bash-completion` package.
+
+- `pip install --user`, or into the system, works on its own.
+- `uv tool install`, `pipx` or a virtual environment works on its own with bash-completion 2.12 or later. With an older one, such as Ubuntu 24.04's 2.11, run `xts-install` once.
+
 ## Example .xts File
 
 ```yaml

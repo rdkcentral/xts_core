@@ -30,8 +30,8 @@ include-package-data = true
 
 # This ensures data/ is included in sdist/wheel
 [tool.setuptools.data-files]
-# Installs data into a shared location in site-packages
-"xts_core_data" = ["data/**/*"]
+# Tab completion: pip and uv install this where bash-completion looks for it.
+"share/bash-completion/completions" = ["src/xts_core/data/bash-completion/xts"]
 
 [project.scripts]
 xts-install = "xts_core.install:main"
