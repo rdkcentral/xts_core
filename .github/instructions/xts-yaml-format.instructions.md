@@ -10,5 +10,6 @@ applyTo: "**/*.xts"
 - Provide a `description` for each runnable command so CLI help stays useful.
 - Use `command` as either a single shell command string or a list of commands to run in sequence.
 - Use `params.passthrough: true` only when the command is intended to forward extra CLI arguments.
+- Use a top-level `on_add: <group> <command>` only for a setup step that should run after `xts alias add` or `refresh`; it must name a command in the same file.
 - Keep YAML indentation to two spaces and do not use tabs.
 - Ignore unrelated data structures unless the task explicitly requires documenting or validating ignored sections.
