@@ -54,9 +54,9 @@ except ImportError:
     from xts_core.plugins import XTSAllocatorClient
 
 try:
-    from .utils import error
+    from .utils import error, info, warning
 except ImportError:
-    from xts_core.utils import error
+    from xts_core.utils import error, info, warning
 
 try:
     from . import xts_alias, xts_menu
@@ -295,6 +295,7 @@ class XTS():
                 raise ValueError('Invalid xts structure: root must be a mapping')
             self._xts_config = data
             self._command_sections = self._get_command_sections()
+            self._find_on_add()
             self._validate_xts_structure(data)
             if self._ignored_sections:
                 for ignored in self._ignored_sections:
@@ -338,6 +339,86 @@ class XTS():
         xts_menu.print_group_menu(path, node)
         raise SystemExit(2)
 
+    def _find_on_add(self) -> list[str] | None:
+        """
+        Return the loaded file's on_add command as arguments, or None if it has none.
+
+        Raises:
+            ValueError: If on_add does not name a command in the file.
+        """
+        if not isinstance(self._xts_config, dict) or 'on_add' not in self._xts_config:
+            return None
+        on_add = self._xts_config['on_add']
+        not_a_command = ValueError(
+            f'on_add must name a command in this file, such as "skills install"; got: {on_add!r}')
+        if not isinstance(on_add, str):
+            raise not_a_command
+        try:
+            words = shlex.split(on_add)
+        except ValueError as exc:
+            raise not_a_command from exc
+        node = self._command_sections
+        for index, word in enumerate(words):
+            if not isinstance(node.get(word), dict):
+                raise not_a_command
+            node = node[word]
+            if 'command' in node:
+                command = node['command']
+                commands = [command] if isinstance(command, str) else command
+                if (not isinstance(commands, list)
+                        or not all(isinstance(item, str) for item in commands)
+                        or not any(item.strip() for item in commands)):
+                    raise not_a_command
+                params = node.get('params')
+                if index + 1 < len(words) and not (isinstance(params, dict) and params.get('passthrough')):
+                    raise not_a_command
+                return words
+        raise not_a_command
+
+    def _run_alias_command(self, alias: str, arguments: list[str]) -> int:
+        """Run a command from the loaded file and return its highest exit code."""
+        yaml_runner = YamlRunner(
+            self._command_sections,
+            program=f'xts {alias}',
+            hierarchical=True,
+            fail_fast=True,
+            parser_class=XTSArgumentParser
+        )
+        _, _, exit_code = yaml_runner.run(arguments)
+        return sorted(exit_code)[-1]
+
+    def _run_on_add(self, alias: str, cached_path: str, yes: bool) -> int:
+        """
+        Run the on_add command of a file just added or refreshed as an alias.
+
+        Asks first unless yes is set. With no terminal to ask on, prints the
+        command instead of running it.
+
+        Returns:
+            int: The command's exit code, 0 if it was not run, 1 if on_add is invalid.
+        """
+        self.xts_config = cached_path
+        try:
+            words = self._find_on_add()
+        except ValueError as exc:
+            warning(f'{alias}: {exc}')
+            return 1
+        if words is None:
+            return 0
+        command = shlex.join(['xts', alias, *words])
+        if not yes:
+            if not sys.stdin.isatty():
+                info(f'{alias} has a setup command. Run it with: {command}')
+                return 0
+            try:
+                answer = input(f'{alias} asks to run: {command}\nRun it? [Y/n] ').strip().lower()
+            except EOFError:
+                answer = 'n'
+            if answer not in ('', 'y', 'yes'):
+                info(f'Not run. Run it later with: {command}')
+                return 0
+        return self._run_alias_command(alias, words)
+
     def _run_yaml_runner(self, alias:str, arguments:list[str]):
         resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias)
         # load xts config remove alias name from argv before parsing
@@ -345,16 +426,7 @@ class XTS():
         if self._command_sections and not os.getenv('_XTS_COMPLETE'):
             self._show_menu_if_not_a_command(alias, arguments)
         try:
-            yaml_runner = YamlRunner(
-                self._command_sections,
-                program=f'xts {alias}',
-                hierarchical=True,
-                fail_fast=True,
-                parser_class=XTSArgumentParser
-            )
-
-            _, _, exit_code = yaml_runner.run(arguments)
-            raise SystemExit(sorted(exit_code)[-1])
+            raise SystemExit(self._run_alias_command(alias, arguments))
         except Exception as e:
             error(
                 'An unrecognised command caused an error\n\n'
@@ -400,7 +472,7 @@ class XTS():
             case 'alias':
                 alias_name_subparser = list(filter(lambda x: x.dest == 'alias_name',parser._actions))[0]
                 alias_subparser = alias_name_subparser.choices.get('alias')
-                raise SystemExit(xts_alias.run_alias_builtin(alias_subparser))
+                raise SystemExit(xts_alias.run_alias_builtin(alias_subparser, self._run_on_add))
             case 'validate':
                 self._run_validate_command(remaining_args if remaining_args else [args.get('path', '')])
             case 'demo':

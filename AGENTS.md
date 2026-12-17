@@ -19,7 +19,7 @@ limitations under the License.
 
 # Agent guidance for xts_core
 
-This is the single source of guidance for AI agents working on xts_core. Claude Code reads it through `CLAUDE.md`; Copilot is pointed here from `.github/copilot-instructions.md`.
+This is the single source of guidance for AI agents working on xts_core. Claude Code reads it directly; `.github/copilot-instructions.md` is a symlink to it for Copilot.
 
 ## Project context
 
@@ -42,7 +42,7 @@ XTS Core is a Python CLI for running declarative command workflows defined in `.
 
 xts runs `.xts` files only through aliases. The 2.0.0 built-ins are:
 
-- `xts alias add <file-or-url> --name <name>`, `xts alias list`, `xts alias remove <name>`, `xts alias refresh <name>` (xts caches the file, so refresh after editing it).
+- `xts alias add <file-or-url> --name <name>`, `xts alias list`, `xts alias remove <name>`, `xts alias refresh <name>` (xts caches the file, so refresh after editing it). A file's top-level `on_add: <command>` runs after add and refresh, after asking; `--yes` skips the question.
 - `xts validate <file>`: run it after any `.xts` change.
 - `xts create`: interactively create an `.xts` file.
 - `xts demo`: interactive demo.
