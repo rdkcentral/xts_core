@@ -95,6 +95,24 @@ All XTS usage is now via **aliases**. You must add an alias for each .xts file (
   # aliases will be named as prefix/filename
   ```
 
+### Running a Setup Command on Add
+
+A file can name one of its own commands to run straight after it is added or refreshed, with a top-level `on_add` key:
+
+```yaml
+on_add: skills install
+skills:
+  install:
+    description: Install the skills
+    command: ./install-skills.sh
+```
+
+`xts alias add` and `xts alias refresh` show the command and ask before running it; `--yes` runs it without asking. With no terminal to ask on, xts prints the command to run instead. Declining leaves the alias added; a failing command makes `alias add` or `alias refresh` exit with its code. `xts validate` checks that `on_add` names a command in the file.
+
+```sh
+xts alias add https://example.com/core.xts --name core --yes
+```
+
 ### Listing Aliases
 
 ```sh

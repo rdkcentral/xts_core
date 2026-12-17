@@ -369,3 +369,102 @@ def test_allocator_update_slot_invalid_id(monkeypatch):
             pass
         output = mock_stdout.getvalue()
         assert ("Error" in output or "invalid" in output or "Usage:" in output)
+
+
+# --- on_add: a file's setup command after alias add or refresh ---
+ON_ADD_XTS = """on_add: skills install
+skills:
+  description: Skills
+  install:
+    description: Install the skills
+    command: echo installed $@ >> installed.log
+    params:
+      passthrough: true
+"""
+
+
+@pytest.fixture
+def on_add_file(mock_alias_config, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    card = tmp_path / "core.xts"
+    card.write_text(ON_ADD_XTS, encoding="utf-8")
+    return card
+
+
+def _run_xts(monkeypatch, *argv):
+    monkeypatch.setattr(sys, "argv", ["xts", *argv])
+    with pytest.raises(SystemExit) as result:
+        XTS().run()
+    return result.value.code
+
+
+def _installs(tmp_path):
+    log = tmp_path / "installed.log"
+    return log.read_text(encoding="utf-8").count("installed") if log.exists() else 0
+
+
+def test_alias_add_with_yes_runs_the_on_add_command(on_add_file, monkeypatch, tmp_path):
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core", "--yes") == 0
+    assert "core" in load_aliases()
+    assert _installs(tmp_path) == 1
+
+
+def test_alias_add_asks_before_running_on_add_and_runs_on_yes(on_add_file, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    prompts = []
+    monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or "")
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core") == 0
+    assert "xts core skills install" in prompts[0]
+    assert _installs(tmp_path) == 1
+
+
+def test_alias_add_keeps_the_alias_but_skips_on_add_when_declined(on_add_file, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core") == 0
+    assert "core" in load_aliases()
+    assert _installs(tmp_path) == 0
+
+
+def test_alias_add_with_no_terminal_prints_on_add_instead_of_running_it(on_add_file, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda _prompt: pytest.fail("must not ask without a terminal"))
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core") == 0
+    assert "xts core skills install" in capsys.readouterr().out
+    assert _installs(tmp_path) == 0
+
+
+def test_alias_refresh_with_yes_runs_on_add_again(on_add_file, monkeypatch, tmp_path):
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core", "--yes") == 0
+    assert _run_xts(monkeypatch, "alias", "refresh", "core", "--yes") == 0
+    assert _installs(tmp_path) == 2
+
+
+def test_alias_add_fails_with_the_exit_code_of_a_failing_on_add(on_add_file, monkeypatch):
+    on_add_file.write_text(ON_ADD_XTS.replace("echo installed $@ >> installed.log", "exit 3"), encoding="utf-8")
+    assert _run_xts(monkeypatch, "alias", "add", str(on_add_file), "--name", "core", "--yes") == 3
+    assert "core" in load_aliases()
+
+
+def test_alias_add_without_on_add_never_asks(mock_alias_config, monkeypatch, tmp_path):
+    card = tmp_path / "plain.xts"
+    card.write_text("run:\n  hello:\n    command: echo hello\n", encoding="utf-8")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: pytest.fail("must not ask"))
+    assert _run_xts(monkeypatch, "alias", "add", str(card), "--name", "plain") == 0
+
+
+@pytest.mark.parametrize("on_add", ["skills nope", "skills", "''", "[skills, install]"])
+def test_validate_rejects_on_add_that_is_not_a_command_in_the_file(on_add, tmp_path, capsys):
+    card = tmp_path / "core.xts"
+    card.write_text(ON_ADD_XTS.replace("on_add: skills install", f"on_add: {on_add}"), encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        XTS()._run_validate_command([str(card)])
+    assert result.value.code == 1
+    assert "on_add must name a command" in capsys.readouterr().out
+
+
+def test_validate_accepts_on_add_naming_a_command_in_the_file(on_add_file):
+    with pytest.raises(SystemExit) as result:
+        XTS()._run_validate_command([str(on_add_file)])
+    assert result.value.code == 0

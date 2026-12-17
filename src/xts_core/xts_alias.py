@@ -437,6 +437,9 @@ def setup_alias_parser(parser:XTSArgumentParser):
                               help='Alias to refresh.',
                               default=None,
                               metavar='ALIAS_NAME')
+    refresh_parser.add_argument('--yes', '-y',
+                                action='store_true',
+                                help="Run the file's on_add command without asking.")
     add_parser = subparsers.add_parser('add', help='Add an alias of an xts file URI.')
     add_parser.add_argument('path',
                              action='store',
@@ -446,8 +449,11 @@ def setup_alias_parser(parser:XTSArgumentParser):
     add_parser.add_argument('--name',
                               action='store',
                               help='Name to use for alias')
+    add_parser.add_argument('--yes', '-y',
+                            action='store_true',
+                            help="Run the file's on_add command without asking.")
 
-def run_alias_builtin(alias_parser) -> int:
+def run_alias_builtin(alias_parser, on_add=None) -> int:
     """
     Built-in alias CLI.
 
@@ -455,11 +461,13 @@ def run_alias_builtin(alias_parser) -> int:
       xts alias list
       xts alias help
       xts alias remove <name>
-      xts alias refresh <name>
-      xts alias add <path|url|dir> [--name <name>]
+      xts alias refresh <name> [--yes]
+      xts alias add <path|url|dir> [--name <name>] [--yes]
 
     Notes:
     - For directories, all *.xts files are added.
+    - After add or refresh, on_add(name, cached_path, yes) runs the file's
+      on_add command; its exit code becomes the result.
     """
     if len(sys.argv) < 3:
         alias_parser.print_help()
@@ -482,13 +490,13 @@ def run_alias_builtin(alias_parser) -> int:
             try:
                 name, cached_path = refresh_alias(args_dict.get('alias'))
                 print(f"Refreshed alias: {name} -> {cached_path}")
-                return 0
             except (ValueError, FileNotFoundError) as e:
                 utils.error(str(e))
                 return 2
             except Exception as e:
                 utils.error(f"Failed to refresh alias: {str(e)}")
                 return 2
+            return on_add(name, cached_path, args_dict.get('yes')) if on_add else 0
 
         case 'add':
             input_value = args_dict.get('path')
@@ -507,4 +515,8 @@ def run_alias_builtin(alias_parser) -> int:
     
             for k, v in added:
                 print(f"{k} -> {v}")
-            return 0
+            result = 0
+            if on_add:
+                for k, v in added:
+                    result = on_add(k, v, args_dict.get('yes')) or result
+            return result
