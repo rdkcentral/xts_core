@@ -606,6 +606,8 @@ PROTECTED = SAFETY + 'locked:\n  credentials: {XTS_TEST_TOKEN: {from: env}}\n  s
     ['dev', 'wipe', '--help'], ['dev', 'wipe', '-h'], ['dev', 'flash', '--help'],
     ['dev', 'wipe', '--yes', '--help'], ['dev', 'wipe', '--help', 'extra'],
     ['dev', 'flash', 'extra', '--help'], ['locked', 'show', '--help'],
+    # argparse takes a shortened --help as --help, so these print help too
+    ['dev', 'flash', '--he'], ['dev', 'wipe', '--hel'], ['locked', 'show', '--h'],
 ], ids=' '.join)
 def test_command_help_needs_no_confirmation_or_credentials(tmp_path, monkeypatch, aliases, capfd, argv):
     monkeypatch.chdir(tmp_path)

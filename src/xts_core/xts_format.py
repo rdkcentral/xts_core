@@ -98,6 +98,11 @@ ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 INPUT_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]*$')
 #: Options yaml_runner answers with help, running nothing.
 HELP_OPTIONS = ('-h', '--help')
+
+
+def is_help_option(arg: str) -> bool:
+    """True for -h, --help, or --help shortened as argparse accepts it (--h, --he, --hel)."""
+    return arg == '-h' or (len(arg) >= 3 and '--help'.startswith(arg))
 SCHEMA_VALUE = re.compile(r'^xts/([1-9][0-9]*)$')
 
 
@@ -259,7 +264,7 @@ class XtsDocument:
         for index, arg in enumerate(args):
             if arg == '--yes':
                 continue
-            if arg in HELP_OPTIONS:
+            if is_help_option(arg):
                 return path, True
             if arg.startswith('-'):
                 option = arg.split('=', 1)[0]
@@ -277,10 +282,10 @@ class XtsDocument:
         """True when the arguments after a command ask for its help."""
         args = [arg for arg in args if arg != '--yes']
         if self.commands[path].params.get('passthrough'):
-            return bool(args) and args[0] in HELP_OPTIONS
+            return bool(args) and is_help_option(args[0])
         if '--' in args:
             args = args[:args.index('--')]
-        return any(arg in HELP_OPTIONS for arg in args)
+        return any(is_help_option(arg) for arg in args)
 
     def runner_config(self) -> dict:
         """The commands as plain yaml_runner input, metadata removed.

@@ -361,7 +361,7 @@ class XTS():
         node = {**self._command_sections,
                 'description': (self._xts_config or {}).get('description')}
         for word in arguments:
-            if word in ('-h', '--help'):
+            if xts_format.is_help_option(word):
                 xts_menu.print_group_menu(path, node)
                 raise SystemExit(0)
             if word == '--tree':
@@ -604,7 +604,7 @@ class XTS():
             raise SystemExit(0)
         # --yes may come before the alias: xts --yes <alias> <command>
         words = [arg for arg in sys.argv[1:] if arg != '--yes']
-        if not words or words[0] in ('-h', '--help'):
+        if not words or xts_format.is_help_option(words[0]):
             xts_menu.print_main_menu()
             raise SystemExit(0)
         known = [*sorted(xts_alias.load_aliases()), *xts_menu.BUILT_INS]
