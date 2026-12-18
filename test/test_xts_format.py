@@ -800,6 +800,25 @@ def test_a_file_credential_keeps_its_spaces_and_loses_one_line_ending(tmp_path, 
     assert _read_file('KEY', {'path': str(tmp_path / 'key')}, {}) == expected
 
 
+def test_a_file_credential_that_is_not_utf8_is_refused_without_a_trace(tmp_path):
+    (tmp_path / 'key').write_bytes(b'\xff\xfe\x00s3cret')
+    with pytest.raises(CredentialError) as exc:
+        _read_file('KEY', {'from': 'file', 'path': str(tmp_path / 'key')}, {})
+    assert str(tmp_path / 'key') in str(exc.value) and 's3cret' not in str(exc.value)
+
+
+def test_a_command_with_a_binary_file_credential_is_not_run(tmp_path, monkeypatch, aliases, capfd):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv('XTS_FILE_TOKEN', raising=False)
+    (tmp_path / 'key').write_bytes(b'\xff\xfe\x00s3cret')
+    path = write(tmp_path, f'run:\n  credentials:\n    XTS_FILE_TOKEN: {{from: file, path: {tmp_path}/key}}\n'
+                           '  show:\n    command: touch shown\n')
+    assert run_alias(monkeypatch, aliases, path, ['run', 'show']) == 1
+    captured = capfd.readouterr()
+    assert 'UTF-8' in captured.out and 'Traceback' not in captured.out + captured.err
+    assert not (tmp_path / 'shown').exists()
+
+
 @pytest.mark.parametrize('content', ['', '\n'])
 def test_an_empty_file_credential_is_not_found(tmp_path, content):
     (tmp_path / 'key').write_text(content)

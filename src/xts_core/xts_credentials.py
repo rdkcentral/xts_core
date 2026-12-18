@@ -58,6 +58,11 @@ def _read_file(name: str, spec: dict, environ) -> str | None:
             value = stream.read()
     except OSError:
         return None
+    except UnicodeDecodeError:
+        # from None: the decode error quotes the file's bytes, which may be the secret
+        raise CredentialError(
+            f'Credential {name} could not be read from {_where(name, spec)}: '
+            'it is not UTF-8 text.') from None
     # Only the line ending an editor adds: spaces can be part of a password.
     value = value.removesuffix('\n').removesuffix('\r')
     return value or None
