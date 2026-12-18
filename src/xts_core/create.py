@@ -93,7 +93,11 @@ def run_create(output_path: str | None = None) -> int:
         from .xts_alias import add_alias_from_input
 
         alias_name = _prompt("Alias name", path.stem)
-        add_alias_from_input(str(path), alias_name)
+        try:
+            add_alias_from_input(str(path), alias_name)
+        except ValueError as exc:
+            print(f"Alias not added: {exc}")
+            return 1
         print(f"Added alias: {alias_name}")
 
     return 0

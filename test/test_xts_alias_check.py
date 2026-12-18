@@ -67,8 +67,9 @@ class Reply:
     ("", "has no commands"),
     ("run:\n  hi:\n    command: 42\n", 'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command: echo hi\nother:\n  command: null\n", 'the command of "other" is empty'),
-    ("run:\n  hi:\n    command: echo hi\n  g:\n    x:\n      command: ''\n", 'the command of "run g x" is empty'),
-    ("run:\n  hi:\n    command: []\n", 'the command of "run hi" is empty'),
+    ("run:\n  hi:\n    command: echo hi\n  g:\n    x:\n      command: ''\n",
+     'Empty command at "root/run/g/x/command"'),
+    ("run:\n  hi:\n    command: []\n", 'Empty command at "root/run/hi/command"'),
     ("run:\n  1:\n    command: echo one\n  hi:\n    command: echo hi\n", '"run 1" needs a name in quotes'),
     ("run:\n  true:\n    command: echo t\n", '"run True" needs a name in quotes'),
     ("run:\n  '':\n    command: echo empty\n", 'a command or group in "run" has no name'),
@@ -76,13 +77,7 @@ class Reply:
     ("run:\n  hi:\n    command: [echo a, 42]\n", 'the command of "run hi" must be text'),
     ("run:\n  hi:\n    command:\n      nested:\n        command: echo hi\n",
      'the command of "run hi" must be text'),
-    ("run:\n  hi:\n    command: echo hi\n    params: true\n", 'the params of "run hi" must be a map'),
     ("description:\n  run:\n    hi:\n      command: echo hi\n", "has no commands"),
-    ("run:\n  hi:\n    command: echo hi\n  bad:\n    - a\n", '"run bad" must be a command or a group'),
-    ("run:\n  hi:\n    command: echo hi\n  note: text\n", '"run note" must be a command or a group'),
-    ("run:\n  g:\n    x: null\n  hi:\n    command: echo hi\n", '"run g x" must be a command or a group'),
-    ("run:\n  g:\n    params: {passthrough: true}\n    x:\n      command: echo x\n",
-     '"run g params passthrough" must be a command or a group'),
 ])
 def test_a_file_that_cannot_run_is_refused(run, tmp_path, text, problem):
     (tmp_path / "bad.xts").write_text(text, encoding="utf-8")
@@ -119,11 +114,31 @@ def test_invalid_alias_does_not_run_its_setup_command(run, tmp_path):
     "notes:\n  owner:\n    - me\n",
     "  g: {}\n",
     "  g:\n    description: a group\n    x:\n      command: echo x\n",
+    # The .xts format takes these out as metadata before yaml_runner sees them.
+    "  bad:\n    - a\n",
+    "  note: text\n",
+    "  g:\n    x: null\n",
+    "  g:\n    params: {passthrough: true}\n    x:\n      command: echo x\n",
+    "  safety: destructive\n",
+    "  credentials:\n    TOKEN: {from: env, required: false}\n",
 ])
 def test_shapes_the_runner_accepts_are_added(run, tmp_path, extra):
     (tmp_path / "a.xts").write_text(GOOD % "a" + extra, encoding="utf-8")
     assert run("alias", "add", tmp_path / "a.xts")[0] == 0
-    assert run("a", "run", "hi")[:2] == (0, "a\n")
+    assert run("a", "run", "hi", "--yes")[:2] == (0, "a\n")
+
+
+def test_a_schema_file_with_group_metadata_is_added(run, tmp_path):
+    """What xts validate passes, alias add accepts (xts_core #80 with #110)."""
+    (tmp_path / "a.xts").write_text(
+        "schema: xts/1\nrequires: {xts: '>=2.1.0'}\non_add: run hi\n"
+        "run:\n  safety: destructive\n  owner: team-a\n"
+        "  credentials:\n    TOKEN: {from: env, required: false}\n"
+        "  hi:\n    command: echo hi\n", encoding="utf-8")
+    assert run("validate", tmp_path / "a.xts")[0] == 0
+    code, out, _ = run("alias", "add", tmp_path / "a.xts", "--yes")
+    assert code == 0 and out.endswith("\nhi\n")  # added, then on_add ran
+    assert "a" in xts_alias.load_aliases()
 
 
 def test_a_section_xts_ignores_does_not_stop_an_add(run, tmp_path):

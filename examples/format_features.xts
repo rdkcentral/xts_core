@@ -1,0 +1,57 @@
+#** *****************************************************************************
+# *
+# * If not stated otherwise in this file or this component's LICENSE file the
+# * following copyright and licenses apply:
+# *
+# * Copyright 2026 RDK Management
+# *
+# * Licensed under the Apache License, Version 2.0 (the "License");
+# * you may not use this file except in compliance with the License.
+# * You may obtain a copy of the License at
+# *
+# *
+# http://www.apache.org/licenses/LICENSE-2.0
+# *
+# * Unless required by applicable law or agreed to in writing, software
+# * distributed under the License is distributed on an "AS IS" BASIS,
+# * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# * See the License for the specific language governing permissions and
+# * limitations under the License.
+# *
+#* ******************************************************************************
+
+# The keys added to schema xts/1 in xts 2.1.0. Every key here is optional;
+# a file without them runs exactly as before. Check it with:
+#   xts validate examples/format_features.xts
+schema: xts/1
+requires:
+  xts: ">=2.1.0"
+
+# Credentials the commands need. xts checks them before a command runs,
+# puts them in its environment, and shows them as *** in its output.
+credentials:
+  DEMO_TOKEN: {from: env, required: false}
+
+# Variables for every command. Accepted and validated now; applied when
+# xts moves to yaml_runner 2.4 (xts_core #81).
+env:
+  DEMO_GREETING: hello
+
+device:
+  description: "Example device commands."
+  status:
+    description: Show the device status.
+    command: echo "status ok"
+    safety: safe
+    # Any key xts does not own is metadata: scalars, lists or maps.
+    covers: [status]
+    owner: {team: example}
+  flash:
+    description: Flash an image (asks first; --yes skips the question).
+    command: echo "flashing $@"
+    params:
+      passthrough: true
+    safety: destructive
+    timeout: 600
+    inputs:
+      - {name: image, type: path, required: true, help: Image to flash}

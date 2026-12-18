@@ -45,6 +45,7 @@ BUILT_INS = {
     'alias': 'Add, list, refresh and remove aliases',
     'create': 'Create an .xts file step by step',
     'demo': 'Take a guided tour of xts',
+    'migrate': 'Move an .xts file to the newest schema',
     'validate': 'Check an .xts file for mistakes',
 }
 
