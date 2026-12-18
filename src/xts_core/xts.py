@@ -662,7 +662,9 @@ def main():
         XTS()._run_yaml_runner(sys.argv[2], ['check'], config_path=sys.argv[3])
         return
     if len(sys.argv) == 3 and sys.argv[1] == '--_xts-url-state':
-        print(xts_alias.alias_state(json.load(sys.stdin), check_url=True, timeout=float(sys.argv[2])))
+        # the daily check: never follow a redirect to a host the user didn't choose
+        print(xts_alias.alias_state(json.load(sys.stdin), check_url=True,
+                                    timeout=float(sys.argv[2]), follow_redirects=False))
         return
     XTS().run()
 

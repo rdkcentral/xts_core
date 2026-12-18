@@ -669,7 +669,7 @@ def sources_state(name: str, alias_info) -> dict:
 
 
 def alias_state(alias_info, check_url: bool = False, timeout: float = 10,
-                deadline: float | None = None) -> str:
+                deadline: float | None = None, follow_redirects: bool = True) -> str:
     """
     Compare an alias's cached copy with its source.
 
@@ -679,6 +679,9 @@ def alias_state(alias_info, check_url: bool = False, timeout: float = 10,
         timeout (float): Seconds to wait for a URL.
         deadline (float): time.monotonic() by which a download must end;
             one that runs past it counts as unreachable.
+        follow_redirects (bool): False for the daily check, which runs
+            inside any xts command and so never contacts a host the user
+            didn't choose; a redirect then counts as unreachable.
 
     Returns:
         str: 'up to date', 'changed', 'missing', 'unreadable', 'unreachable',
@@ -701,7 +704,11 @@ def alias_state(alias_info, check_url: bool = False, timeout: float = 10,
     if not check_url:
         return ""
     try:
-        response = requests.get(source, timeout=timeout, stream=True)
+        response = requests.get(source, timeout=timeout, stream=True,
+                                allow_redirects=follow_redirects)
+        if response.is_redirect:
+            response.close()
+            return "unreachable"
         response.raise_for_status()
         text = _download_text(response, deadline)
     except requests.RequestException:

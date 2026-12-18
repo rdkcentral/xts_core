@@ -53,6 +53,7 @@ class Reply:
     """A stand-in for a requests response."""
 
     encoding = "utf-8"
+    is_redirect = False
 
     def __init__(self, text):
         self.text = text

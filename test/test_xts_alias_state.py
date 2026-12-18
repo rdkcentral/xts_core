@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from xts_core import xts_alias
+from xts_core import xts, xts_alias
 from xts_core.xts import XTS
 
 GOOD = "run:\n  hi:\n    command: echo %s\n"
@@ -62,6 +62,7 @@ class Reply:
     """A stand-in for a requests response."""
 
     encoding = "utf-8"
+    is_redirect = False
 
     def __init__(self, text):
         self.text = text
@@ -995,6 +996,7 @@ class Trickle:
     """A response that keeps sending a byte at a time for 5 seconds."""
 
     encoding = "utf-8"
+    is_redirect = False
 
     def raise_for_status(self):
         pass
@@ -1092,3 +1094,40 @@ def test_a_url_copy_gets_the_mode_the_umask_gives(run, monkeypatch):
         os.umask(old)
     cached = Path(xts_alias.load_aliases()["web"]["cached_path"])
     assert cached.stat().st_mode & 0o777 == 0o644
+
+
+def test_daily_url_check_does_not_follow_a_redirect(tmp_path, monkeypatch):
+    """The daily check runs inside any xts command, so it never contacts a
+    host the user didn't choose: a redirect counts as unreachable."""
+    (cached := tmp_path / "web.xts").write_text(GOOD % "web", encoding="utf-8")
+    info = {"source": "http://host/web.xts", "cached_path": str(cached)}
+    asked = {}
+
+    def get(url, **kwargs):
+        asked.update(kwargs)
+        reply = Reply("")
+        reply.status_code, reply.is_redirect = 302, True
+        return reply
+
+    monkeypatch.setattr(xts_alias.requests, "get", get)
+    monkeypatch.setattr(sys, "argv", ["xts", "--_xts-url-state", "1"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(info)))
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    xts.main()
+    assert asked.get("allow_redirects") is False
+    assert out.getvalue() == "unreachable\n"
+
+
+def test_list_check_still_follows_the_alias_url_redirect(tmp_path, monkeypatch):
+    (cached := tmp_path / "web.xts").write_text(GOOD % "web", encoding="utf-8")
+    asked = {}
+
+    def get(url, **kwargs):
+        asked.update(kwargs)
+        return Reply(GOOD % "web")
+
+    monkeypatch.setattr(xts_alias.requests, "get", get)
+    info = {"source": "http://host/web.xts", "cached_path": str(cached)}
+    assert xts_alias.alias_state(info, check_url=True) == "up to date"
+    assert asked.get("allow_redirects", True) is True
