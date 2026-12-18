@@ -25,6 +25,30 @@ import sys
 
 import rich
 
+def stderr_notice(message: str):
+    """Write an optional notice without letting a broken stderr stop XTS."""
+    stream = sys.stderr
+    if stream is None:
+        return
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        try:
+            stream.write(message + "\n")
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+        return
+    try:
+        data = (message + "\n").encode(stream.encoding or "utf-8", errors="backslashreplace")
+        while data:
+            written = os.write(fd, data)
+            if not written:
+                break
+            data = data[written:]
+    except (OSError, ValueError, LookupError):
+        pass
+
 def debug(debug_message: str):
     """Prints a Blue debug message, when XTS_DEBUG
         environment variable is set.

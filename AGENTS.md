@@ -44,6 +44,7 @@ xts runs `.xts` files only through aliases. The 2.0.0 built-ins are:
 
 - `xts alias add <file-or-url> --name <name>`, `xts alias list`, `xts alias remove <name>`, `xts alias refresh <name>` (xts caches the file, so refresh after editing it). A file's top-level `on_add: <command>` runs after add and refresh, after asking; `--yes` skips the question.
 - `xts validate <file>`: run it after any `.xts` change.
+- Once a day xts compares each alias's file with its URL or path and reports changes on stderr only; it runs no alias code and fetches nothing else. `xts alias list --check` also fetches the URLs under `sources:` and runs each alias's top-level `check` command. `XTS_NO_UPDATE_CHECK=1` turns the daily check off.
 - `xts create`: interactively create an `.xts` file.
 - `xts demo`: interactive demo.
 
@@ -66,7 +67,7 @@ Run an alias with `xts <alias> <group> <command>`. See [examples/hello_world.xts
 
 ## Keep xts_core generic
 
-xts_core stays generic. Testing features belong in the frameworks (`xts ut-core`, `xts raft`, `xts allocator`), and new core commands go in `core.xts` ([#87 Ship a default core.xts](https://github.com/rdkcentral/xts_core/issues/87)).
+xts_core stays generic. Framework-specific features belong in their frameworks, and new core commands go in `core.xts` ([#87 Ship a default core.xts](https://github.com/rdkcentral/xts_core/issues/87)).
 
 ## Branches and issues
 

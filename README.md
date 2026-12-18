@@ -130,6 +130,54 @@ An alias cannot take the name of a built-in (`alias`, `create`, `demo`, `migrate
 xts alias list
 ```
 
+An alias whose local file has been edited is marked `(changed)`, and one whose file has gone is marked `(missing)`. Running a changed alias prints a warning and uses the copy you added. Add `--check` to also check aliases added from a URL.
+
+### Knowing When an Alias Is Out of Date
+
+An alias runs the copy of its `.xts` file you added. The file can change after that, and so can anything it pulls in: a skill, a script, another `.xts`.
+
+**Once a day**, the first time you run an xts command, xts compares each alias's file with the URL or path you added it from, and tells you in one short message on stderr:
+
+```text
+$ xts core skills status
+xts: updates available (checked once a day; xts alias list --check shows more):
+  core: its file has changed. Run: xts alias refresh core
+...
+```
+
+The daily check runs nothing from any alias and fetches only the URL each alias was added from. It gives up after 10 seconds, stays quiet when you are offline, and never changes a command's output or exit code. `xts alias list` skips it. Set `XTS_NO_UPDATE_CHECK=1` to turn it off.
+
+**`xts alias list --check`** does more, because you asked for it:
+
+```mermaid
+flowchart TD
+    A["Your alias<br/>(core)"] --> F["1. Its .xts file<br/>has the file at its URL or path changed?"]
+    A --> S["2. Its sources:<br/>has any URL it lists changed?"]
+    S --> X["another .xts in sources:<br/>its own sources are checked too"]
+    A --> C["3. Its check command<br/>anything it says needs updating"]
+```
+
+1. **The `.xts` file itself**, as above.
+2. **Its `sources:`.** Every URL the file lists under `sources:` is fetched (redirects are not followed). The first fetch after you add or refresh the alias is remembered, and later ones are compared with it. If a source is itself an `.xts` file, its own `sources:` are checked too, so the whole tree is covered.
+3. **Its `check` command.** If the file has a top-level `check` command, xts runs it exactly as `xts <alias> check` would and shows what it prints. Use it for state only the alias knows, such as which skills it installed and whether they have moved.
+
+```yaml
+sources:                       # what this file depends on: any URL, a file or a folder
+  - https://example.com/tools/SKILL.md
+  - https://example.com/tools/workflow.xts
+check:
+  description: Say what needs updating; print nothing when all is current
+  command: ./check-skills.sh
+```
+
+A GitHub folder is watched through its API URL (`https://api.github.com/repos/<owner>/<repo>/contents/<folder>?ref=<branch>`), which changes whenever any file in it does.
+
+### Removing Aliases with Missing Files
+```bash
+xts alias clean        # lists them, then asks
+xts alias clean --yes  # does not ask
+```
+
 ### Removing an Alias
 
 ```sh

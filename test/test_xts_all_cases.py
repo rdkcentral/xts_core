@@ -188,8 +188,11 @@ def test_demo_builtin_runs_interactive_demo(monkeypatch, mock_alias_config, capf
     example.write_text('run:\n  hello_world:\n    command: echo "hello world"\n', encoding='utf-8')
 
     def fake_fetch(url):
+        # (staged copy, cached path): add_alias moves the copy into place
         assert url.endswith('hello_world.xts')
-        return str(example)
+        staged = mock_alias_config / '.stage-hello'
+        staged.write_text(example.read_text(encoding='utf-8'), encoding='utf-8')
+        return str(staged), str(example)
 
     monkeypatch.setattr('xts_core.xts_alias.fetch_url_to_cache', fake_fetch)
     monkeypatch.setattr('builtins.input', lambda prompt='': '')

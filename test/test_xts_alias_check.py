@@ -52,10 +52,19 @@ def run(monkeypatch, tmp_path, capfd):
 class Reply:
     """A stand-in for a requests response."""
 
+    encoding = "utf-8"
+    is_redirect = False
+
     def __init__(self, text):
         self.text = text
 
     def raise_for_status(self):
+        pass
+
+    def iter_content(self, size):
+        yield self.text.encode("utf-8")
+
+    def close(self):
         pass
 
 
@@ -158,7 +167,7 @@ def test_refresh_keeps_the_last_working_copy_of_a_file(run, tmp_path):
 
 def test_refresh_keeps_the_last_working_copy_of_a_url(run, monkeypatch):
     replies = iter([GOOD % "works", "broken: ["])
-    monkeypatch.setattr(xts_alias.requests, "get", lambda url: Reply(next(replies)))
+    monkeypatch.setattr(xts_alias.requests, "get", lambda url, **kw: Reply(next(replies)))
     assert run("alias", "add", "http://host/a.xts")[0] == 0
     assert run("alias", "refresh", "a")[0] != 0
     assert run("a", "run", "hi")[:2] == (0, "works\n")

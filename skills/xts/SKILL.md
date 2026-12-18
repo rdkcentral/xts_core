@@ -57,7 +57,7 @@ Run suites as separate processes, outside your own turn, each with its own run d
 
 ## Frameworks
 
-Check the aliases in `xts --help` for the `xts ut-core`, `xts raft` and `xts allocator` namespaces. Where one is present, use that framework's skill for how to write and run its tests, rather than guessing.
+Use the relevant project's skill, if available, for framework-specific guidance.
 
 ## Writing a test.xts
 
@@ -88,4 +88,8 @@ Name each test as a sentence of what it checks.
 - A test file belongs to exactly one suite.
 - New suite: add the test files, then the entry, run it to a pass, then `xts validate` the file.
 - A module with no `test.xts`: draft one from its existing tests and ask a person to check it. Never invent tests.
-- A bug found means a missing test: add it to the suite whose `covers` includes the file you fixed. For how to write those tests, see the ut-core and python_raft skills ([ut-core #271](https://github.com/rdkcentral/ut-core/issues/271), [python_raft #245](https://github.com/rdkcentral/python_raft/issues/245)).
+- A bug found means a missing test: add it to the suite whose `covers` includes the file you fixed. Use the relevant framework's skill for how to write those tests.
+
+## Keeping aliases current
+
+If xts prints `updates available`, run `xts alias refresh <alias>` for each line. The daily check only compares each alias's file with its source; run `xts alias list --check` to also check the URLs a file lists under a top-level `sources:` and run its top-level `check` command. When an `.xts` file pulls in something from elsewhere (a skill, a script, another `.xts`), list its URL under `sources:`; for state only the alias knows, give it a `check` command that prints what needs updating and nothing otherwise.

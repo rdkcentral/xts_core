@@ -326,10 +326,17 @@ def test_requires_checked_on_url_add(monkeypatch, aliases, version):
 
     class Response:
         text = 'requires: {xts: ">=9"}\nrun:\n  hi:\n    command: echo\n'
+        encoding = 'utf-8'
 
         def raise_for_status(self):
             pass
-    monkeypatch.setattr(xts_alias.requests, 'get', lambda url: Response())
+
+        def iter_content(self, size):
+            yield self.text.encode('utf-8')
+
+        def close(self):
+            pass
+    monkeypatch.setattr(xts_alias.requests, 'get', lambda url, **kw: Response())
     with pytest.raises(xts_format.RequiresError):
         xts_alias.add_alias_from_input('http://server:5000/allocator.xts', None)
     assert not (aliases / 'allocator.xts').exists()
