@@ -173,7 +173,7 @@ def test_menus_are_plain_text_when_piped(run):
 
 
 @pytest.mark.parametrize("words, expected", [
-    ("xts ", {"demo-board", "alias", "validate", "demo", "create"}),
+    ("xts ", {"demo-board", "alias", "validate", "demo", "create", "migrate"}),
     ("xts demo-board ", {"board"}),
     ("xts demo-board board ", {"flash", "say"}),
 ])

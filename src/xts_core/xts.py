@@ -45,6 +45,7 @@ except ImportError:
     from yaml import SafeLoader
 
 import yaml.scanner
+from rich.markup import escape
 from yaml_runner import YamlRunner
 import argparse_completion
 
@@ -72,6 +73,18 @@ try:
 except ImportError:
     from xts_core.xts_arg_parser import XTSArgumentParser
 
+try:
+    from . import xts_format
+    from .xts_credentials import (CredentialError, inject_credentials, mask,
+                                  masked_output, resolve_credentials)
+    from .xts_migrate import run_migrate
+except ImportError:
+    from xts_core import xts_format
+    from xts_core.xts_credentials import (CredentialError, inject_credentials, mask,
+                                          masked_output, resolve_credentials)
+    from xts_core.xts_migrate import run_migrate
+
+
 
 class XTS():
     """
@@ -89,6 +102,7 @@ class XTS():
         """
         self._xts_config = None
         self._command_sections = {}
+        self._document = None
         self._plugins = [XTSAllocatorClient]
 
     @property
@@ -111,25 +125,54 @@ class XTS():
 
         Validates the existence and extension of the provided configuration
         file. If valid, attempts to load the YAML data using the `yaml.load`
-        function with `SafeLoader` for security. 
+        function with `SafeLoader` for security, then loads it into the
+        internal model (`xts_format`).
+
+        A file that declares a newer schema, or a `requires.xts` this xts
+        does not meet, is refused. A legacy file (no `schema:`) that breaks
+        the format still runs as it did before, with a warning; the
+        protections it declares correctly still apply.
 
         Args:
             config (str): Path to the XTS configuration file.
 
         Raises:
-            SystemExit: If file does not exist, cannot be read, or YAML parsing fails.
+            SystemExit: If file does not exist, cannot be read, YAML parsing
+                fails, or the file needs a newer xts.
         """
         if os.path.exists(config) and re.search(r'.xts$',config):
             try:
                 with open(config, 'r', encoding='utf-8') as config_stream:
                     self._xts_config = yaml.load(config_stream,SafeLoader)
-                    self._command_sections = self._get_command_sections()
             except PermissionError:
                 error(f'Could not read xts config: {config}')
             except (yaml.YAMLError, UnicodeDecodeError, ValueError):
                 error(f'The xts file is incorrectly formatted: {config}')
+            self._load_document(config)
         else:
             error('xts config specified does not exist')    
+
+    def _load_document(self, config: str):
+        """Load the parsed config into the internal model and runner view."""
+        self._document = None
+        try:
+            xts_format.check_compatible(self._xts_config, source=config)
+        except xts_format.XtsFormatError as exc:
+            error(escape(str(exc)))
+        try:
+            self._document = xts_format.load_document(self._xts_config, source=config,
+                                                      check_requires=False, check_shell=False)
+        except xts_format.XtsFormatError as exc:
+            _, declared = xts_format.declared_major(self._xts_config)
+            if declared or isinstance(exc, xts_format.EmptyCommandError):
+                error(escape(f'{exc}\nCheck the file with: xts validate {config}'))
+            warning(escape(f'{config}: {exc}. Running it as before; '
+                           f'check it with: xts validate {config}'), stderr=True)
+            try:
+                self._document = xts_format.load_legacy(self._xts_config, source=config)
+            except xts_format.EmptyCommandError as legacy_exc:
+                error(escape(f'{legacy_exc}\nCheck the file with: xts validate {config}'))
+        self._command_sections = self._document.runner_config()
 
 
     def _get_yaml_command_choices(self) -> list[tuple]:
@@ -174,16 +217,26 @@ class XTS():
         """
         Parse CLI arguments and set up argparse for all commands.
         The first argument must be either:
-        - a built-in option ("alias", "validate", "create", or "demo")
+        - a built-in option ("alias", "validate", "migrate", "create", or "demo")
         - an alias name (resolved via ~/.xts/aliases.json to an .xts file path)
 
         Returns:
             list[str]: Remaining args starting with the command name, e.g. ["run", ...].
         """
         first_arg_parser = XTSArgumentParser(prog='xts', add_help=False)
+        first_arg_parser.add_argument(
+            '--yes',
+            action='store_true',
+            help='Run commands marked destructive without asking.')
         first_arg_subparsers = first_arg_parser.add_subparsers(dest='alias_name',
                                                                metavar='')
-        known_aliases = sorted(list(xts_alias.load_aliases()))
+        known_aliases = []
+        for name in sorted(xts_alias.load_aliases()):
+            if name not in xts_alias.BUILTIN_NAMES:
+                known_aliases.append(name)
+            elif not os.getenv('_XTS_COMPLETE'):
+                warning(f'Alias "{name}" has the name of an xts built-in and is ignored. '
+                        f'Remove it with: xts alias remove {name}', stderr=True)
         if len(known_aliases) >= 1:
             first_arg_subparsers.add_parser('alias_name',
                                             aliases=known_aliases,
@@ -202,6 +255,11 @@ class XTS():
         validate_parser.add_argument('path', nargs='?', help='Path to the .xts file to validate')
 
         first_arg_subparsers.add_parser(
+            'migrate',
+            help='Rewrite an .xts file to the newest schema, showing a diff first',
+            add_help=False,
+        )
+        first_arg_subparsers.add_parser(
             'demo',
             help='Run the interactive XTS demo',
             add_help=False,
@@ -217,46 +275,6 @@ class XTS():
             help='Output path for the new .xts file',
         )
         return first_arg_parser
-
-    def _validate_command_value(self, value, path: str):
-        """Validate that a command entry is a string or a list of strings."""
-        def _validate_shell_command(command: str, command_path: str):
-            try:
-                shlex.split(command, posix=True)
-            except ValueError as exc:
-                message = str(exc)
-                if 'closing quotation' in message.lower() or 'unmatched' in message.lower():
-                    raise ValueError(f'Invalid shell command at "{command_path}": unbalanced quotes') from exc
-                raise ValueError(f'Invalid shell command at "{command_path}": {message}') from exc
-
-        if isinstance(value, str):
-            _validate_shell_command(value, path)
-        elif isinstance(value, list):
-            if not all(isinstance(item, str) for item in value):
-                raise ValueError(f'Invalid command list at "{path}": all entries must be strings')
-            for item in value:
-                _validate_shell_command(item, path)
-        else:
-            raise ValueError(f'Invalid command definition at "{path}": expected a string or list of strings')
-
-    def _validate_xts_structure(self, node, path: str = 'root'):
-        """Validate the expected .xts structure recursively."""
-        if isinstance(node, dict):
-            for key, value in node.items():
-                node_path = f'{path}/{key}'
-                if key == 'command':
-                    self._validate_command_value(value, node_path)
-                elif isinstance(value, list):
-                    raise ValueError(
-                        f'Invalid .xts structure at "{node_path}": lists are not supported '
-                        'in xts command sections'
-                    )
-                elif isinstance(value, dict):
-                    self._validate_xts_structure(value, node_path)
-        elif isinstance(node, list):
-            raise ValueError(
-                f'Invalid .xts structure at "{path}": root-level lists are not supported '
-                'in xts configuration')
 
     def _run_validate_command(self, argv: list[str]):
         """
@@ -291,23 +309,46 @@ class XTS():
             raise SystemExit(1)
 
         try:
-            if not isinstance(data, dict):
-                raise ValueError('Invalid xts structure: root must be a mapping')
-            self._xts_config = data
-            self._command_sections = self._get_command_sections()
+            document = xts_format.load_document(data, source=path, check_requires=False)
+        except xts_format.XtsFormatError as exc:
+            print(str(exc))
+            raise SystemExit(1) from exc
+
+        schema_errors = xts_format.json_schema_errors(data, document.schema_major)
+        if schema_errors:
+            for message in schema_errors:
+                print(message)
+            raise SystemExit(1)
+
+        self._xts_config = data
+        self._document = document
+        self._command_sections = document.runner_config()
+        try:
             self._find_on_add()
-            self._validate_xts_structure(data)
-            if self._ignored_sections:
-                for ignored in self._ignored_sections:
-                    print(f'Warning: section "{ignored}" will be ignored because it contains no command key')
-            if not self._command_sections:
-                print(f'No command sections found in xts file: {path}')
-                raise SystemExit(1)
-            print(f'Validation passed for: {path}')
-            raise SystemExit(0)
         except ValueError as exc:
             print(str(exc))
             raise SystemExit(1) from exc
+        self._get_command_sections()
+        for ignored in self._ignored_sections:
+            if ignored in xts_format.ROOT_KEYS or ignored in xts_format.GROUP_KEYS:
+                continue
+            print(f'Warning: section "{ignored}" will be ignored because it contains no command key')
+        for message in document.warnings + xts_format.newer_key_warnings(document):
+            print(f'Warning: {message}')
+        try:
+            xts_format.check_compatible(data, source=path)
+        except xts_format.XtsFormatError as exc:
+            print(f'Warning: {exc}')
+        if not document.commands:
+            print(f'No command sections found in xts file: {path}')
+            raise SystemExit(1)
+        print(f'Validation passed for: {path}')
+        if document.is_legacy:
+            print(f'Schema: {document.schema} (legacy: no schema declared; '
+                  f'add it with: xts migrate {path})')
+        else:
+            print(f'Schema: {document.schema}')
+        raise SystemExit(0)
     
     def _show_menu_if_not_a_command(self, alias:str, arguments:list[str]):
         """Show a menu when the arguments name a group rather than a command.
@@ -375,16 +416,31 @@ class XTS():
                 return words
         raise not_a_command
 
-    def _run_alias_command(self, alias: str, arguments: list[str]) -> int:
-        """Run a command from the loaded file and return its highest exit code."""
-        yaml_runner = YamlRunner(
-            self._command_sections,
-            program=f'xts {alias}',
-            hierarchical=True,
-            fail_fast=True,
-            parser_class=XTSArgumentParser
-        )
-        _, _, exit_code = yaml_runner.run(arguments)
+    def _run_alias_command(self, alias: str, arguments: list[str],
+                           assume_yes: bool = False) -> int:
+        """Run a command from the loaded file and return its highest exit code.
+
+        The file's safety and credential checks are applied first, and the
+        credential values are masked in everything the command prints.
+        """
+        secrets = []
+        if not os.getenv('_YAML_RUNNER_COMPLETE'):
+            arguments, secrets = self._prepare_command(alias, arguments, assume_yes)
+        with masked_output(secrets):
+            try:
+                yaml_runner = YamlRunner(
+                    self._command_sections,
+                    program=f'xts {alias}',
+                    hierarchical=True,
+                    fail_fast=True,
+                    parser_class=XTSArgumentParser
+                )
+                _, _, exit_code = yaml_runner.run(arguments)
+            except Exception as e:
+                error(escape(mask(
+                    'An unrecognised command caused an error\n\n'
+                    f'Command Args: [{" ".join(arguments)}]\n\n'
+                    f'{str(e)}', secrets)))
         return sorted(exit_code)[-1]
 
     def _run_on_add(self, alias: str, cached_path: str, yes: bool) -> int:
@@ -417,21 +473,109 @@ class XTS():
             if answer not in ('', 'y', 'yes'):
                 info(f'Not run. Run it later with: {command}')
                 return 0
-        return self._run_alias_command(alias, words)
+        return self._run_alias_command(alias, words, assume_yes=yes)
 
-    def _run_yaml_runner(self, alias:str, arguments:list[str]):
+    def _confirm_destructive(self, alias: str, path: tuple, assume_yes: bool):
+        """Ask before a destructive command runs, unless --yes was given."""
+        if assume_yes:
+            return
+        name = f'xts {alias} {" ".join(path)}'
+        if not sys.stdin.isatty():
+            error(escape(f'"{name}" is marked destructive. Run it again with --yes to confirm.'))
+        answer = input(f'"{name}" is marked destructive. Run it? [y/N] ').strip().lower()
+        if answer not in ('y', 'yes'):
+            error('Cancelled: destructive command not run.')
+
+    @staticmethod
+    def _take_yes(document, path: tuple, arguments: list[str],
+                  destructive: bool) -> tuple[list[str], bool]:
+        """Take xts's own --yes out of the arguments before yaml_runner sees them.
+
+        A destructive command loses every --yes. Any other command loses a
+        --yes before or straight after its name, and, unless it passes its
+        arguments through, one among them: a passthrough command's
+        arguments belong to the command it runs (apt install --yes).
+
+        Returns:
+            tuple: (arguments without xts's --yes, whether one was taken)
+        """
+        command = document.commands.get(path)
+        passthrough = bool(command and command.params.get('passthrough'))
+        kept, taken, names = [], False, 0
+        for index, arg in enumerate(arguments):
+            if not destructive and passthrough and names >= len(path) and arg != '--yes':
+                kept.extend(arguments[index:])  # the rest is the command's own
+                break
+            if arg == '--yes':
+                taken = True
+                continue
+            kept.append(arg)
+            names += 1
+        return kept, taken
+
+    def _prepare_command(self, alias: str, arguments: list[str],
+                         assume_yes: bool) -> tuple[list[str], list[str]]:
+        """Apply the checks xts enforces before a command runs.
+
+        Destructive commands need confirmation (or --yes), and the declared
+        credentials must be present; they are put in the environment. Help
+        needs neither. When the command cannot be worked out, nothing runs.
+
+        Returns:
+            tuple: (arguments for yaml_runner, secret values to mask)
+        """
+        document = self._document
+        if document is None:
+            error('The xts file is not loaded, so its safety checks cannot be made. Command not run.')
+        try:
+            path, wants_help = document.find_command(arguments)
+        except xts_format.XtsFormatError as exc:
+            error(escape(str(exc)))
+        if wants_help:
+            # Only the path and --help go on, so nothing can run unchecked.
+            return [*path, '--help'], []
+        if path not in document.commands:
+            return arguments, []
+        run_path = document.runner_command_path(path)
+        refusal = document.refusal(path) or document.refusal(run_path)
+        if refusal:
+            error(escape(f'{refusal}\nIts credentials cannot be checked or masked, '
+                         'so the command was not run.'))
+        if run_path != path:
+            warning(escape(f'yaml_runner 2.2 runs "{" ".join(run_path)}" for '
+                           f'"{" ".join(path)}" because they share a name; '
+                           'checks use the command that runs.'), stderr=True)
+        destructive = 'destructive' in (document.effective_safety(path),
+                                        document.effective_safety(run_path))
+        arguments, yes = self._take_yes(document, path, arguments, destructive)
+        if destructive:
+            self._confirm_destructive(alias, path, assume_yes or yes)
+        credentials = document.effective_credentials(run_path)
+        try:
+            values = resolve_credentials(credentials)
+        except CredentialError as exc:
+            error(escape(str(exc)))
+        inject_credentials(values, declared=credentials)
+        unapplied = document.unapplied_keys(run_path)
+        if unapplied:
+            warning(f'{", ".join(unapplied)}: accepted but not applied yet; '
+                    'takes effect when xts moves to yaml_runner 2.4 (xts_core #81).',
+                    stderr=True)
+        return arguments, list(values.values())
+
+    def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False):
         resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias)
+        # Commands can use files beside their .xts file (not the cached copy).
+        source_dir = xts_alias.resolve_alias_source_dir(alias)
+        if source_dir:
+            os.environ['XTS_FILE_DIR'] = source_dir
+        else:
+            os.environ.pop('XTS_FILE_DIR', None)
         # load xts config remove alias name from argv before parsing
         self.xts_config = resolved_xts_path
         if self._command_sections and not os.getenv('_XTS_COMPLETE'):
             self._show_menu_if_not_a_command(alias, arguments)
-        try:
-            raise SystemExit(self._run_alias_command(alias, arguments))
-        except Exception as e:
-            error(
-                'An unrecognised command caused an error\n\n'
-                f'Command Args: [{" ".join(arguments)}]\n\n'
-                f'{str(e)}')
+        raise SystemExit(self._run_alias_command(alias, arguments, assume_yes))
     
     def _run_completion(self, arg_parser:XTSArgumentParser):
         os.environ['_ARGPARSE_COMPLETE'] = os.getenv('_XTS_COMPLETE')
@@ -458,12 +602,14 @@ class XTS():
         if os.getenv('_XTS_COMPLETE'):
             self._run_completion(parser)
             raise SystemExit(0)
-        if len(sys.argv) <= 1 or sys.argv[1] in ('-h', '--help'):
+        # --yes may come before the alias: xts --yes <alias> <command>
+        words = [arg for arg in sys.argv[1:] if arg != '--yes']
+        if not words or words[0] in ('-h', '--help'):
             xts_menu.print_main_menu()
             raise SystemExit(0)
         known = [*sorted(xts_alias.load_aliases()), *xts_menu.BUILT_INS]
-        if sys.argv[1] not in known:
-            xts_menu.print_unknown([], sys.argv[1], known)
+        if words[0] not in known:
+            xts_menu.print_unknown([], words[0], known)
             raise SystemExit(2)
         args, remaining_args = parser.parse_known_args()
         args = vars(args)
@@ -475,13 +621,16 @@ class XTS():
                 raise SystemExit(xts_alias.run_alias_builtin(alias_subparser, self._run_on_add))
             case 'validate':
                 self._run_validate_command(remaining_args if remaining_args else [args.get('path', '')])
+            case 'migrate':
+                raise SystemExit(run_migrate(remaining_args))
             case 'demo':
                 run_demo(self)
                 raise SystemExit(0)
             case 'create':
                 raise SystemExit(run_create(args.get('path')))
             case _:
-                self._run_yaml_runner(alias_name, remaining_args)
+                self._run_yaml_runner(alias_name, remaining_args,
+                                      assume_yes=bool(args.get('yes')))
 
 
 

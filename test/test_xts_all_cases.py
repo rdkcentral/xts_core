@@ -448,7 +448,8 @@ def test_validate_rejects_on_add_pointing_to_an_empty_command(tmp_path, capsys, 
     with pytest.raises(SystemExit) as result:
         XTS()._run_validate_command([str(card)])
     assert result.value.code == 1
-    assert "on_add must name a command" in capsys.readouterr().out
+    # The .xts format refuses the empty command itself, before on_add is read.
+    assert 'Empty command at "root/setup/command"' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("params", ["", "    params: {passthrough: false}\n"])
