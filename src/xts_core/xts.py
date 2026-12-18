@@ -34,6 +34,7 @@ The script utilizes the `yaml_runner` module to handle configuration
 parsing and command execution.
 """
 import os
+import json
 import re
 import shlex
 import sys
@@ -142,9 +143,9 @@ class XTS():
         """
         if os.path.exists(config) and re.search(r'.xts$',config):
             try:
-                with open(config, 'r', encoding='utf-8') as config_stream:
+                with xts_alias._open_regular(config) as config_stream:
                     self._xts_config = yaml.load(config_stream,SafeLoader)
-            except PermissionError:
+            except OSError:  # unreadable, or not a regular file (a named pipe)
                 error(f'Could not read xts config: {config}')
             except (yaml.YAMLError, UnicodeDecodeError, ValueError):
                 error(f'The xts file is incorrectly formatted: {config}')
@@ -313,6 +314,13 @@ class XTS():
         except xts_format.XtsFormatError as exc:
             print(str(exc))
             raise SystemExit(1) from exc
+
+        sources = data.get('sources') if isinstance(data, dict) else None
+        if sources is not None and not (
+                isinstance(sources, list)
+                and all(isinstance(url, str) and xts_alias._is_source_url(url) for url in sources)):
+            print('Invalid sources at "root/sources": expected a list of URLs')
+            raise SystemExit(1)
 
         schema_errors = xts_format.json_schema_errors(data, document.schema_major)
         if schema_errors:
@@ -563,16 +571,28 @@ class XTS():
                     stderr=True)
         return arguments, list(values.values())
 
-    def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False):
-        resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias)
+    def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False,
+                         config_path=None):
+        # one read of the registry, so the path and the warning see the same entry
+        if config_path is None:
+            with xts_alias.alias_lock():
+                aliases = xts_alias.load_aliases()
+                resolved_xts_path = xts_alias.resolve_alias_to_xts_path(alias, aliases)
+                self.xts_config = resolved_xts_path
+        else:
+            aliases = {}
+            self.xts_config = config_path
         # Commands can use files beside their .xts file (not the cached copy).
         source_dir = xts_alias.resolve_alias_source_dir(alias)
         if source_dir:
             os.environ['XTS_FILE_DIR'] = source_dir
         else:
             os.environ.pop('XTS_FILE_DIR', None)
-        # load xts config remove alias name from argv before parsing
-        self.xts_config = resolved_xts_path
+        # with stderr closed, print(file=None) would write to stdout
+        if (not os.getenv('_XTS_COMPLETE') and sys.stderr is not None and alias in aliases
+                and xts_alias.alias_state(aliases[alias]) == 'changed'):
+            xts_alias.utils.stderr_notice(f'warning: the file for "{alias}" has changed. '
+                                          f'To use the new version: xts alias refresh {alias}')
         if self._command_sections and not os.getenv('_XTS_COMPLETE'):
             self._show_menu_if_not_a_command(alias, arguments)
         raise SystemExit(self._run_alias_command(alias, arguments, assume_yes))
@@ -614,6 +634,9 @@ class XTS():
         args, remaining_args = parser.parse_known_args()
         args = vars(args)
         alias_name = args.get('alias_name')
+        # `alias list` reports on the aliases itself, so it never waits on the daily scan
+        if not (alias_name == 'alias' and sys.argv[2:3] == ['list']):
+            xts_alias.update_notice()
         match alias_name:
             case 'alias':
                 alias_name_subparser = list(filter(lambda x: x.dest == 'alias_name',parser._actions))[0]
@@ -635,6 +658,12 @@ class XTS():
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--_xts-check-snapshot':
+        XTS()._run_yaml_runner(sys.argv[2], ['check'], config_path=sys.argv[3])
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == '--_xts-url-state':
+        print(xts_alias.alias_state(json.load(sys.stdin), check_url=True, timeout=float(sys.argv[2])))
+        return
     XTS().run()
 
 if __name__ == "__main__":
