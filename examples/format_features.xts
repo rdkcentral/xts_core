@@ -32,8 +32,8 @@ requires:
 credentials:
   DEMO_TOKEN: {from: env, required: false}
 
-# Variables for every command. Accepted and validated now; applied when
-# xts moves to yaml_runner 2.4 (xts_core #81).
+# Variables for every command. A group or command can set its own, which
+# override these.
 env:
   DEMO_GREETING: hello
 

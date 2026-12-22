@@ -113,8 +113,8 @@ class XtsFormatError(ValueError):
 class EmptyCommandError(XtsFormatError):
     """A command runs nothing.
 
-    Always fatal, even for a legacy file: yaml_runner 2.2 cannot build its
-    parser around an empty command, so the whole alias would fail.
+    Always fatal, even for a legacy file: a command that runs nothing is
+    a mistake in the file, and running it would report success.
     """
 
 
@@ -217,8 +217,8 @@ class XtsDocument:
     def effective_env(self, path: tuple) -> dict:
         """The env map for a command, inner levels overriding outer ones.
 
-        Values are returned as written; ``${VAR}`` expansion happens when
-        the command runs (yaml_runner 2.4, xts_core #81).
+        Values are returned as written; yaml_runner expands ``${VAR}`` when
+        the command runs.
         """
         merged = {}
         for node in self._chain(path):
@@ -231,17 +231,6 @@ class XtsDocument:
         for node in self._chain(path):
             files.extend(node.env_file)
         return files
-
-    def unapplied_keys(self, path: tuple) -> list[str]:
-        """Keys declared for a command that xts accepts but does not apply yet."""
-        command = self.commands.get(tuple(path))
-        declared = {
-            'env': self.effective_env(path),
-            'env_file': self.effective_env_files(path),
-            'exports': command is not None and command.exports,
-            'timeout': command is not None and command.timeout,
-        }
-        return [key for key, value in declared.items() if value]
 
     def find_command(self, args: list[str]) -> tuple[tuple, bool]:
         """Walk the command-line arguments down the groups to a command.
@@ -258,7 +247,7 @@ class XtsDocument:
 
         Raises:
             XtsFormatError: An option comes before the command. yaml_runner
-                2.2 would still run the command, so it must be refused.
+                would still run the command, so it must be refused.
         """
         path = ()
         for index, arg in enumerate(args):
@@ -287,17 +276,31 @@ class XtsDocument:
             args = args[:args.index('--')]
         return any(is_help_option(arg) for arg in args)
 
-    def runner_config(self) -> dict:
+    def runner_config(self, text_commands: bool = False) -> dict:
         """The commands as plain yaml_runner input, metadata removed.
 
-        yaml_runner 2.2 reads every key in a group as a sub-command, so
-        metadata is stripped here. A destructive command is tagged
-        ``(destructive)`` in its help text.
+        yaml_runner reads a key whose value is a mapping as a sub-command
+        (``credentials``, for one), so only the keys it applies are passed
+        on: ``env`` and ``env_file`` at every level and a command's
+        ``timeout``. A destructive command is tagged ``(destructive)`` in its
+        help text.
+
+        Args:
+            text_commands (bool): Turn a legacy command that is a number or
+                a boolean into text, so the rest of the file still runs.
+                Off when checking a file, which refuses such a command.
         """
+        def add_env(out: dict, node) -> None:
+            if node.env:
+                out['env'] = dict(node.env)
+            if node.env_file:
+                out['env_file'] = list(node.env_file)
+
         def build(group: XtsGroup) -> dict:
             out = {}
             if group.path and group.description:
                 out['description'] = group.description
+            add_env(out, group)
             for child in group.children:
                 if child in self.commands:
                     out[child[-1]] = build_command(self.commands[child])
@@ -306,7 +309,8 @@ class XtsDocument:
             return out
 
         def build_command(command: XtsCommand) -> dict:
-            out = {'command': command.command}
+            out = {'command': _command_text(command.command) if text_commands
+                   else command.command}
             description = command.description
             if self.effective_safety(command.path) == 'destructive':
                 description = f'{description} (destructive)'.strip()
@@ -314,22 +318,23 @@ class XtsDocument:
                 out['description'] = description
             if command.params:
                 out['params'] = command.params
+            if command.timeout:
+                out['timeout'] = command.timeout
+            add_env(out, command)
             return out
 
         return build(self.root)
 
-    def runner_command_path(self, path: tuple) -> tuple:
-        """The command yaml_runner 2.2 will actually run for ``path``.
 
-        yaml_runner 2.2 looks a command up by its last name only, taking
-        the first match, so two commands with the same name in different
-        groups both run the first one. Like yaml_runner, a command whose
-        value is empty is skipped. Checks use the command that runs.
-        """
-        for candidate, command in self.commands.items():
-            if candidate[-1] == path[-1] and command.command:
-                return candidate
-        return path
+def _command_text(command):
+    """A command as yaml_runner takes it: a string, or a list of strings.
+
+    A legacy file may give a number or a boolean (``command: 5``); it is
+    run as text, as before, so one bad command does not stop the others.
+    """
+    if isinstance(command, list):
+        return [item if isinstance(item, str) else str(item) for item in command]
+    return command if isinstance(command, str) else str(command)
 
 
 def xts_version() -> str | None:

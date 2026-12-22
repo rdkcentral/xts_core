@@ -300,3 +300,10 @@ def test_menu_classifies_a_node_by_its_command_key(capsys):
     xts_menu.print_group_menu(["demo"], {"only": {"command": ""}})
     xts_menu.print_tree(["demo"], {"only": {"command": []}})
     assert capsys.readouterr().out.count("only") == 2
+
+
+def test_the_main_menu_lists_the_options_that_go_before_an_alias(run):
+    out = run()[1]
+    assert "Options (before alias)" in out
+    for option in ("--dry-run", "--json", "--timeout SECONDS", "--hang-after SECONDS", "--yes"):
+        assert f"  {option}" in out

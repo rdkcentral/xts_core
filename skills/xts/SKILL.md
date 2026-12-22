@@ -49,6 +49,8 @@ xts <repo>-<module> test core                              # the whole suite
 xts <repo>-<module> test core -k test_handles_empty_input  # one test, by pytest's -k filter
 ```
 
+To see what a suite would run without running it, put `--dry-run` before the alias (`xts --dry-run <repo>-<module> test core`). `--json` prints the result as JSON on stdout, with the suite's own output on stderr; `--timeout SECONDS` stops a run that takes too long, with exit code 124. These options go before the alias.
+
 Arguments after the suite name pass straight to its command, so use the runner's own filter (`-k` for pytest); a bare test name is read as a file path. Run only the tests that cover your change. Check a file with `xts validate test.xts`.
 
 ## Running several at once

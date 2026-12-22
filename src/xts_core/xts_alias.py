@@ -897,6 +897,10 @@ def _run_check_snapshot(name: str, snapshot: str) -> list[str]:
         text = out.decode("utf-8")
     except UnicodeDecodeError:
         return []
+    # yaml_runner passes output on as text, turning bytes that aren't UTF-8
+    # into U+FFFD, so that marks output that wasn't text
+    if "\ufffd" in text:
+        return []
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 

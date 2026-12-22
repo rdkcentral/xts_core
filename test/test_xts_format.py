@@ -643,25 +643,16 @@ def test_bad_safety_fails(tmp_path, capsys):
     assert 'safety' in capsys.readouterr().out
 
 
-def test_safety_follows_the_command_yaml_runner_runs(tmp_path, monkeypatch, aliases, capfd):
-    """yaml_runner 2.2 runs the first command with a name; check that one."""
+def test_each_command_keeps_its_own_safety_when_names_repeat(tmp_path, monkeypatch, aliases, capfd):
+    """Commands with one name in two groups each run, and are checked, as themselves."""
     monkeypatch.chdir(tmp_path)
     path = write(tmp_path, 'a:\n  go:\n    command: touch a_ran\n    safety: destructive\n'
                            'b:\n  go:\n    command: touch b_ran\n')
-    assert run_alias(monkeypatch, aliases, path, ['b', 'go']) == 1
+    assert run_alias(monkeypatch, aliases, path, ['b', 'go']) == 0
+    assert (tmp_path / 'b_ran').exists() and not (tmp_path / 'a_ran').exists()
+    assert run_xts(monkeypatch, ['t', 'a', 'go']) == 1
+    assert 'marked destructive' in capfd.readouterr().out
     assert not (tmp_path / 'a_ran').exists()
-
-
-def test_runner_match_skips_an_empty_command():
-    """yaml_runner 2.2 filters commands by truthiness; so does the lookup.
-
-    Loading refuses an empty command (#121); this guards the lookup if one
-    ever reaches it.
-    """
-    doc = xts_format.load_document(yaml.safe_load(
-        'a:\n  go:\n    command: echo a\nb:\n  go:\n    command: echo b\n'))
-    doc.commands[('a', 'go')].command = ''
-    assert doc.runner_command_path(('b', 'go')) == ('b', 'go')
 
 
 EMPTY_COMMANDS = ['""', '[]', '[""]', '["", "  "]', '"   "']
@@ -997,20 +988,27 @@ def test_env_keys_accepted_and_layered(tmp_path):
     assert doc.commands[path].exports == ['BUILD_ID']
 
 
-def test_env_declared_command_runs_with_notice(tmp_path, monkeypatch, aliases, capfd):
-    path = write(tmp_path, ENV)
+def test_env_and_env_file_reach_the_command(tmp_path, monkeypatch, aliases, capfd):
+    """File, group and command env layer in order; env_file is read beside the .xts file."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / '.env').write_text('F=from_file\n')
+    (tmp_path / 'cmd.env').write_text('G=from_cmd_file\n')
+    path = write(tmp_path, ENV.replace('echo hi', 'echo "$A $B $C $D $E $F $G"'))
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
     assert run_alias(monkeypatch, aliases, path, ['run', 'hi']) == 0
     out, err = capfd.readouterr()
-    assert 'hi' in out and 'not applied yet' in err
+    assert out.splitlines()[-1] == 'group 1 group 2 true from_file from_cmd_file'
+    assert 'not applied' not in err
 
 
-def test_timeout_alone_gives_the_notice(tmp_path, monkeypatch, aliases, capfd):
-    path = write(tmp_path, 'run:\n  hi:\n    command: echo hi\n    timeout: 5\n  lo:\n    command: echo lo\n')
-    assert run_alias(monkeypatch, aliases, path, ['run', 'hi']) == 0
-    err = capfd.readouterr().err
-    assert 'timeout' in err and 'not applied yet' in err
-    assert run_xts(monkeypatch, ['t', 'run', 'lo']) == 0
-    assert 'not applied yet' not in capfd.readouterr().err
+def test_a_command_past_its_timeout_is_stopped_with_124(tmp_path, monkeypatch, aliases, capfd):
+    path = write(tmp_path, 'run:\n  slow:\n    command: sleep 5\n    timeout: 0.3\n'
+                           '  quick:\n    command: echo lo\n')
+    assert run_alias(monkeypatch, aliases, path, ['run', 'slow']) == 124
+    assert 'timed out' in capfd.readouterr().err
+    assert run_xts(monkeypatch, ['t', 'run', 'quick']) == 0
 
 
 @pytest.mark.parametrize('text', [
