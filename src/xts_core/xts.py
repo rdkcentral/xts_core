@@ -696,15 +696,19 @@ class XTS():
         A dry run needs none of them and puts none in the environment, but
         its output can still show one, passed as an argument. Those from the
         environment or a file are read; a keyring one is not, as that could
-        ask to unlock the keyring.
+        ask to unlock the keyring. Each is read on its own, so one that
+        cannot be read leaves the others masked.
         """
-        readable = {name: {**(spec or {}), 'required': False}
-                    for name, spec in credentials.items()
-                    if (spec or {}).get('from', 'env') != 'keyring'}
-        try:
-            return resolve_credentials(readable)
-        except CredentialError:
-            return {}
+        values = {}
+        for name, spec in credentials.items():
+            spec = {**(spec or {}), 'required': False}
+            if spec.get('from', 'env') == 'keyring':
+                continue
+            try:
+                values.update(resolve_credentials({name: spec}))
+            except CredentialError:
+                continue
+        return values
 
     def _prepare_command(self, alias: str, arguments: list[str],
                          assume_yes: bool, dry_run: bool = False) -> tuple[list[str], dict]:

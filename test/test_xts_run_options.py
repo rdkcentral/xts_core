@@ -197,6 +197,20 @@ def test_a_dry_run_masks_a_credential_passed_as_an_argument(xts, capfd, monkeypa
     assert '***' in out
 
 
+def test_a_dry_run_masks_a_credential_when_another_cannot_be_read(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv('XTS_TEST_TOKEN', 'dry-secret')
+    (tmp_path / 'key.bin').write_bytes(b'\xff\xfe')
+    _add(tmp_path, 'dry', 'run:\n  say:\n    command: echo "$@"\n'
+                          '    params: {passthrough: true}\n'
+                          '    credentials:\n'
+                          '      XTS_TEST_TOKEN: {from: env}\n'
+                          f'      XTS_TEST_KEY: {{from: file, path: {tmp_path}/key.bin, required: false}}\n')
+    code, out, err = xts(capfd, '--dry-run', 'dry', 'run', 'say', 'dry-secret')
+    assert code == 0
+    assert 'dry-secret' not in out + err
+    assert '***' in out
+
+
 def test_a_dry_run_still_needs_no_credentials(xts, capfd, monkeypatch, tmp_path):
     monkeypatch.delenv('XTS_TEST_TOKEN', raising=False)
     _add(tmp_path, 'dry', 'run:\n  say:\n    command: echo "$@"\n'
