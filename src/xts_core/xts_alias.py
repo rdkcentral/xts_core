@@ -113,6 +113,9 @@ CACHE_DIR = os.path.expanduser("~/.xts/cache")
 ALIAS_FILE = os.path.expanduser("~/.xts/aliases.json")
 CHECK_INTERVAL = 24 * 60 * 60
 CHECK_TIMEOUT = 30
+#: Seconds a timed-out check has to stop what it started: yaml_runner gives a
+#: command 2 seconds between SIGTERM and SIGKILL.
+CHECK_STOP_GRACE = 5
 SCAN_BUDGET = 10   # seconds the daily scan may take in all
 URL_TIMEOUT = 5    # seconds it waits for any one URL
 FETCH_TIMEOUT = 30  # seconds alias add or refresh waits for a URL...
@@ -237,6 +240,10 @@ def _cache_name_for_local_file(src: Path) -> str:
         return f"{base}.{h}.xts"
     return f"{src.name}.{h}.xts"
 
+#: A group's settings that xts passes to yaml_runner, which are not commands.
+RUNNER_GROUP_SETTINGS = ("env", "env_file")
+
+
 def check_runnable(text: str, source: str) -> None:
     """
     Raise ValueError when xts could not run any command from this text.
@@ -256,7 +263,8 @@ def check_runnable(text: str, source: str) -> None:
         config = _runner_view(config, source)
 
     def count_commands(node, path: tuple, strict: bool) -> int:
-        # Read the way yaml_runner reads the file: it skips `description`, a
+        # Read the way yaml_runner reads the file: it skips `description` and
+        # a group's `env` and `env_file`, a
         # map with a `command` key is a command and any other map is a group.
         # Every entry of a group it keeps must be a map, or it stops every
         # command in the file.
@@ -276,6 +284,8 @@ def check_runnable(text: str, source: str) -> None:
         for key, child in node.items():
             if key == "description":
                 continue
+            if key in RUNNER_GROUP_SETTINGS and not has_command_key(child):
+                continue  # a group's environment, which yaml_runner applies
             if key == "":
                 raise ValueError(f'{source}: a command or group in "{" ".join(path)}" has no name')
             if not isinstance(key, str):
@@ -292,8 +302,8 @@ def check_runnable(text: str, source: str) -> None:
     def section_commands(name, section) -> int:
         # A top-level section with no `command` key in it is dropped whole,
         # so nothing inside it is read; any other section is read strictly.
-        if name == "description" or not has_command_key(section):
-            return 0
+        if name in ("description", xts_format.FUNCTIONS_KEY) or not has_command_key(section):
+            return 0  # functions are yaml_runner's snippets, not commands
         if not isinstance(name, str):
             raise ValueError(f'{source}: "{name}" needs a name in quotes, such as "1"')
         return count_commands(section, (str(name),), strict=True)
@@ -322,7 +332,7 @@ def _runner_view(config: dict, source: str) -> dict:
                                             check_requires=False, check_shell=False)
     except xts_format.XtsFormatError as exc:
         _, declared = xts_format.declared_major(config)
-        if declared or isinstance(exc, xts_format.EmptyCommandError):
+        if declared or isinstance(exc, xts_format.FatalFormatError):
             raise ValueError(f"{source}: {exc}") from exc
         try:  # a legacy file that breaks the format still runs, as before
             document = xts_format.load_legacy(config, source=source)
@@ -881,7 +891,13 @@ def _run_check_snapshot(name: str, snapshot: str) -> list[str]:
     try:
         out, _ = proc.communicate(timeout=CHECK_TIMEOUT)
     except subprocess.TimeoutExpired:
-        # the check runs in its own process group: stop everything it started
+        # A command with a timeout of its own runs in a process group that
+        # yaml_runner supervises: interrupt xts first, so yaml_runner stops
+        # that group, then stop everything left in the check's own group.
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGINT)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=CHECK_STOP_GRACE)
         with contextlib.suppress(OSError):
             os.killpg(proc.pid, signal.SIGKILL)
         # Something it started in a session of its own may still hold the

@@ -227,13 +227,13 @@ class XTS():
                                                       check_requires=False, check_shell=False)
         except xts_format.XtsFormatError as exc:
             _, declared = xts_format.declared_major(self._xts_config)
-            if declared or isinstance(exc, xts_format.EmptyCommandError):
+            if declared or isinstance(exc, xts_format.FatalFormatError):
                 error(escape(f'{exc}\nCheck the file with: xts validate {config}'))
             warning(escape(f'{config}: {exc}. Running it as before; '
                            f'check it with: xts validate {config}'), stderr=True)
             try:
                 self._document = xts_format.load_legacy(self._xts_config, source=config)
-            except xts_format.EmptyCommandError as legacy_exc:
+            except xts_format.FatalFormatError as legacy_exc:
                 error(escape(f'{legacy_exc}\nCheck the file with: xts validate {config}'))
         self._command_sections = self._document.runner_config(text_commands=True)
 
@@ -516,34 +516,36 @@ class XTS():
         options = self._options
         secrets = {}
         self._command_path = ()
-        if not os.getenv('_YAML_RUNNER_COMPLETE'):
-            arguments, secrets = self._prepare_command(alias, arguments, assume_yes,
-                                                       dry_run=options.dry_run)
-        masked = list(secrets.values())
-        with masked_output(masked):
-            try:
-                yaml_runner = YamlRunner(
-                    self._command_sections,
-                    program=f'xts {alias}',
-                    hierarchical=True,
-                    fail_fast=True,
-                    parser_class=XTSArgumentParser,
-                    env_dir=self._env_dir(),
-                )
-                if options.dry_run:
-                    commands = yaml_runner.plan(arguments)
-                else:
-                    # with --json, stdout carries only the JSON
-                    quiet = contextlib.redirect_stdout(sys.stderr) if options.json else contextlib.nullcontext()
-                    with quiet:
+        # With --json, stdout carries only the JSON: everything else, a prompt
+        # included, goes to stderr. The switch comes before the masking, so
+        # stdout and stderr each keep a masker of their own.
+        quiet = contextlib.redirect_stdout(sys.stderr) if options.json else contextlib.nullcontext()
+        with quiet:
+            if not os.getenv('_YAML_RUNNER_COMPLETE'):
+                arguments, secrets = self._prepare_command(alias, arguments, assume_yes,
+                                                           dry_run=options.dry_run)
+            masked = list(secrets.values())
+            with masked_output(masked):
+                try:
+                    yaml_runner = YamlRunner(
+                        self._command_sections,
+                        program=f'xts {alias}',
+                        hierarchical=True,
+                        fail_fast=True,
+                        parser_class=XTSArgumentParser,
+                        env_dir=self._env_dir(),
+                    )
+                    if options.dry_run:
+                        commands = yaml_runner.plan(arguments)
+                    else:
                         results = yaml_runner.execute(arguments, timeout=options.timeout,
                                                       hang_after=options.hang_after,
                                                       secrets=secrets)
-            except Exception as e:
-                error(escape(mask(
-                    'An unrecognised command caused an error\n\n'
-                    f'Command Args: [{" ".join(arguments)}]\n\n'
-                    f'{str(e)}', masked)))
+                except Exception as e:
+                    error(escape(mask(
+                        'An unrecognised command caused an error\n\n'
+                        f'Command Args: [{" ".join(arguments)}]\n\n'
+                        f'{str(e)}', masked)))
         if options.dry_run:
             self._print_dry_run(alias, arguments, commands, masked)
             return 0
@@ -551,6 +553,19 @@ class XTS():
         if options.json:
             self._print_json(alias, arguments, results, exit_code, masked)
         return exit_code
+
+    @staticmethod
+    def _set_file_dir(alias: str):
+        """Set XTS_FILE_DIR to the folder of the alias's own .xts file.
+
+        Commands, and relative env_file paths, use files beside the .xts
+        file, not beside the cached copy xts runs.
+        """
+        source_dir = xts_alias.resolve_alias_source_dir(alias)
+        if source_dir:
+            os.environ['XTS_FILE_DIR'] = source_dir
+        else:
+            os.environ.pop('XTS_FILE_DIR', None)
 
     def _env_dir(self) -> str | None:
         """Where relative env_file paths are read from: beside the .xts file.
@@ -602,6 +617,7 @@ class XTS():
             int: The command's exit code, 0 if it was not run, 1 if on_add is invalid.
         """
         self.xts_config = cached_path
+        self._set_file_dir(alias)
         try:
             words = self._find_on_add()
         except ValueError as exc:
@@ -715,12 +731,7 @@ class XTS():
         else:
             aliases = {}
             self.xts_config = config_path
-        # Commands can use files beside their .xts file (not the cached copy).
-        source_dir = xts_alias.resolve_alias_source_dir(alias)
-        if source_dir:
-            os.environ['XTS_FILE_DIR'] = source_dir
-        else:
-            os.environ.pop('XTS_FILE_DIR', None)
+        self._set_file_dir(alias)
         # with stderr closed, print(file=None) would write to stdout
         if (not os.getenv('_XTS_COMPLETE') and sys.stderr is not None and alias in aliases
                 and xts_alias.alias_state(aliases[alias]) == 'changed'):

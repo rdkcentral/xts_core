@@ -114,6 +114,31 @@ def test_json_masks_credentials(xts, capfd, monkeypatch):
     assert json.loads(out)['results'][0]['stdout'] == 'token=***\n'
 
 
+def test_json_keeps_a_secret_masked_when_stderr_writes_between_its_parts(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv('XTS_TEST_TOKEN', 'secret')
+    (tmp_path / 'split.xts').write_text(
+        'run:\n  split:\n'
+        '    command: printf sec; sleep 0.3; printf x >&2; sleep 0.3; printf "ret\\n"\n'
+        '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    add_alias('split', str(tmp_path / 'split.xts'), str(tmp_path / 'split.xts'))
+    code, out, err = xts(capfd, '--json', 'split', 'run', 'split')
+    assert code == 0
+    # each stream masks on its own: no part of the secret shows
+    assert 'sec' not in err and 'ret' not in err
+    assert '***' in err
+    assert json.loads(out)['results'][0]['stdout'] == '***\n'
+
+
+def test_json_sends_a_confirmation_prompt_to_stderr(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    # input() writes its prompt to sys.stdout, wherever that points
+    monkeypatch.setattr('builtins.input', lambda prompt='': sys.stdout.write(prompt) and 'y')
+    code, out, err = xts(capfd, '--json', 't', 'run', 'wipe')
+    assert code == 0 and (tmp_path / 'wiped').exists()
+    assert 'is marked destructive' in err
+    assert json.loads(out)['exit_code'] == 0
+
+
 def test_json_after_the_command_goes_to_the_command(xts, capfd):
     code, out, _ = xts(capfd, 't', 'run', 'say', '--json')
     assert code == 0 and out == '--json\n'

@@ -84,6 +84,9 @@ KEYS_SINCE = {
 
 #: Keys only meaningful at the top of a file.
 ROOT_KEYS = ('schema', 'requires')
+#: The top-level section yaml_runner (2.4) reads as reusable snippets.
+FUNCTIONS_KEY = 'functions'
+FUNCTION_NAME = re.compile(r'^\w+$')
 #: Keys xts owns on a group (and on the file itself, the root group).
 GROUP_KEYS = ('description', 'safety', 'credentials', 'env', 'env_file')
 #: Keys xts owns on a command.
@@ -110,12 +113,47 @@ class XtsFormatError(ValueError):
     """The file breaks the .xts format."""
 
 
-class EmptyCommandError(XtsFormatError):
+class FatalFormatError(XtsFormatError):
+    """A mistake that stops the file, even a legacy one that runs as before."""
+
+
+class EmptyCommandError(FatalFormatError):
     """A command runs nothing.
 
     Always fatal, even for a legacy file: a command that runs nothing is
     a mistake in the file, and running it would report success.
     """
+
+
+class ReservedNameError(FatalFormatError):
+    """The top-level ``functions`` section is not yaml_runner's snippets.
+
+    Always fatal: yaml_runner reads that section as reusable snippets,
+    ``name: {command: text}``, so a command or group of that name would
+    stop every command in the file.
+    """
+
+
+def _check_functions(value, where: str) -> dict:
+    """Check yaml_runner's ``functions`` section and return it.
+
+    Each entry is ``name: {command: text}`` (a description may sit beside
+    it); commands use it as ``{{name}}``.
+
+    Raises:
+        ReservedNameError: The section is shaped as a command or a group.
+    """
+    shape = ('"functions" at the top of a file holds reusable snippets for '
+             'yaml_runner, each "name: {command: text}" and used as {{name}}; '
+             'rename a command or group of that name')
+    if not isinstance(value, dict) or 'command' in value:
+        raise ReservedNameError(f'"{where}": {shape}')
+    for name, function in value.items():
+        body = function.get('command') if isinstance(function, dict) else None
+        if (not isinstance(name, str) or not FUNCTION_NAME.match(name)
+                or not isinstance(body, str) or not body.strip()):
+            raise ReservedNameError(f'"{where}/{name}": {shape}')
+    return dict(value)
 
 
 class SchemaTooNewError(XtsFormatError):
@@ -170,6 +208,9 @@ class XtsDocument:
     commands: dict
     raw: dict
     warnings: list = field(default_factory=list)
+    #: yaml_runner's reusable snippets, {name: {command: text}}, used in
+    #: commands as {{name}}; not commands themselves.
+    functions: dict = field(default_factory=dict)
 
     @property
     def schema(self) -> str:
@@ -281,8 +322,8 @@ class XtsDocument:
 
         yaml_runner reads a key whose value is a mapping as a sub-command
         (``credentials``, for one), so only the keys it applies are passed
-        on: ``env`` and ``env_file`` at every level and a command's
-        ``timeout``. A destructive command is tagged ``(destructive)`` in its
+        on: ``env`` and ``env_file`` at every level, a command's
+        ``timeout``, and the file's ``functions`` snippets. A destructive command is tagged ``(destructive)`` in its
         help text.
 
         Args:
@@ -323,7 +364,11 @@ class XtsDocument:
             add_env(out, command)
             return out
 
-        return build(self.root)
+        config = build(self.root)
+        if self.functions:
+            config[FUNCTIONS_KEY] = {name: dict(function)
+                                     for name, function in self.functions.items()}
+        return config
 
 
 def _command_text(command):
@@ -714,13 +759,14 @@ def _load_v1(data: dict, source: str, declared: bool, check_shell: bool = True,
     commands = {}
     warnings = []
     requires = {}
+    functions = {}
 
     def check(checker, *args, default=None):
         """Run one check; when not strict, warn and use the default."""
         try:
             return checker(*args)
         except XtsFormatError as exc:
-            if strict or isinstance(exc, EmptyCommandError):
+            if strict or isinstance(exc, FatalFormatError):
                 raise
             warnings.append(str(exc))
             return default
@@ -761,6 +807,9 @@ def _load_v1(data: dict, source: str, declared: bool, check_shell: bool = True,
         for key, value in node.items():
             child_path = path + (key,)
             child_where = f'{where}/{key}'
+            if is_root and key == FUNCTIONS_KEY:
+                functions.update(_check_functions(value, child_where))
+                continue
             if contains_command(value, key):
                 if key in GROUP_KEYS or key in COMMAND_KEYS or key in ROOT_KEYS:
                     warnings.append(
@@ -790,7 +839,8 @@ def _load_v1(data: dict, source: str, declared: bool, check_shell: bool = True,
     root = load_group((), data, True)
     return XtsDocument(source=source, schema_major=1, schema_declared=declared,
                        requires=requires, root=root, groups=groups,
-                       commands=commands, raw=data, warnings=warnings)
+                       commands=commands, raw=data, warnings=warnings,
+                       functions=functions)
 
 
 #: One loader per supported major. Each returns an ``XtsDocument``.

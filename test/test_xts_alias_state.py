@@ -960,6 +960,34 @@ def test_the_check_never_imports_xts_core_from_the_working_folder(run, tmp_path,
     assert not mark.exists()
 
 
+def test_a_timed_out_check_with_a_timeout_of_its_own_leaves_nothing_running(run, tmp_path, monkeypatch):
+    pid_file = tmp_path / "pid"
+    path = tmp_path / "core.xts"
+    # its own timeout puts the command in a process group yaml_runner supervises
+    path.write_text("check:\n  timeout: 120\n  command: |\n"
+                    f"    sleep 60 & echo $! > {pid_file}; wait\n"
+                    "run:\n  hi:\n    command: echo hi\n", encoding="utf-8")
+    assert run("alias", "add", path, "--name", "core")[0] == 0
+    monkeypatch.setattr(xts_alias, "CHECK_TIMEOUT", 3)
+    assert xts_alias.run_alias_check("core", xts_alias.load_aliases()["core"]) == []
+    pid = int(pid_file.read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                break
+        except FileNotFoundError:
+            if sys.platform.startswith("linux"):
+                break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("the supervised check's process was left running")
+
+
 def test_a_timed_out_check_returns_while_a_detached_child_holds_its_output(run, tmp_path, monkeypatch):
     pid_file = tmp_path / "pid"
     # a service in a session of its own, writing to xts's own stdout

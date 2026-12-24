@@ -351,6 +351,7 @@ Every other key is metadata: it may hold a scalar, list or map, tools can read i
 | `inputs` | command | list of `{name, type, required, help}` | Describes the command's parameters for agents and tools |
 | `timeout` | command | seconds | Each shell line of the command is stopped after this long, with everything it started; xts exits 124. `--timeout` overrides it |
 | `env`, `env_file` | file, group, command | `{NAME: value}`; path or list of paths | Set for the command; inner levels override outer ones, and `${VAR}` expands. `env_file` paths are read from the `.xts` file's folder |
+| `functions` | file | `name: {command: text}` | Reusable snippets for yaml_runner, used inside a command as `{{name}}`. Not commands themselves, and not listed as commands |
 | `exports` | command | list of variable names | Names the variables the command sets with `XTS-EXPORT NAME=value` lines, for readers and tools. Every such line sets its variable for the commands after it in the same list |
 
 `--yes` goes before the alias (`xts --yes myalias device flash`) or anywhere after a destructive command. Without `--yes` and without a terminal to ask on, a destructive command is refused. `--dry-run`, `--json`, `--timeout` and `--hang-after` go before the alias. Any other option goes after the command: one placed between the alias and the command is refused and nothing runs. `xts <alias> <group> <command> --help` shows help without asking or needing credentials.
