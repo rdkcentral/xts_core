@@ -129,6 +129,38 @@ def test_json_keeps_a_secret_masked_when_stderr_writes_between_its_parts(xts, ca
     assert json.loads(out)['results'][0]['stdout'] == '***\n'
 
 
+def _add(tmp_path, name, text):
+    (tmp_path / f'{name}.xts').write_text(text)
+    add_alias(name, str(tmp_path / f'{name}.xts'), str(tmp_path / f'{name}.xts'))
+
+
+def test_json_masks_a_quoted_credential_passed_through(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv('XTS_TEST_TOKEN', "ab'cd")
+    _add(tmp_path, 'pass', 'run:\n  say:\n    command: echo "$@"\n'
+                           '    params: {passthrough: true}\n'
+                           '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    code, out, err = xts(capfd, '--json', 'pass', 'run', 'say', "ab'cd")
+    assert code == 0
+    data = json.loads(out)
+    assert 'ab' not in data['results'][0]['command']
+    assert data['results'][0]['stdout'] == '***\n'
+    assert 'ab' not in err
+
+
+def test_a_progress_line_between_the_parts_of_a_secret_keeps_it_masked(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv('XTS_TEST_TOKEN', 'secret')
+    # yaml_runner moves the stdout progress line to stderr, between the parts
+    _add(tmp_path, 'prog', 'run:\n  split:\n'
+                           '    command: printf sec >&2; sleep 0.3; echo "XTS-PROGRESS 1/2 x"; '
+                           'sleep 0.3; printf "ret\\n" >&2\n'
+                           '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    code, _, err = xts(capfd, 'prog', 'run', 'split')
+    assert code == 0
+    assert 'XTS-PROGRESS 1/2 x' in err
+    assert 'sec' not in err and 'ret' not in err
+    assert '***' in err
+
+
 def test_json_sends_a_confirmation_prompt_to_stderr(xts, capfd, monkeypatch, tmp_path):
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     # input() writes its prompt to sys.stdout, wherever that points

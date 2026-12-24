@@ -161,6 +161,7 @@ class XTS():
         """
         self._xts_config = None
         self._command_sections = {}
+        self._runner_sections = {}
         self._document = None
         self._plugins = [XTSAllocatorClient]
         self._options = RunOptions()
@@ -235,8 +236,19 @@ class XTS():
                 self._document = xts_format.load_legacy(self._xts_config, source=config)
             except xts_format.FatalFormatError as legacy_exc:
                 error(escape(f'{legacy_exc}\nCheck the file with: xts validate {config}'))
-        self._command_sections = self._document.runner_config(text_commands=True)
+        self._set_sections(self._document, text_commands=True)
 
+
+    def _set_sections(self, document, text_commands: bool = False):
+        """Set what yaml_runner runs, and the commands the menus show.
+
+        yaml_runner gets the file's ``functions`` snippets too; the menus,
+        help and the tree show only commands, so they leave them out.
+        """
+        self._runner_sections = document.runner_config(text_commands=text_commands)
+        self._command_sections = {name: section
+                                  for name, section in self._runner_sections.items()
+                                  if name != xts_format.FUNCTIONS_KEY}
 
     def _get_yaml_command_choices(self) -> list[tuple]:
         """
@@ -410,7 +422,7 @@ class XTS():
 
         self._xts_config = data
         self._document = document
-        self._command_sections = document.runner_config()
+        self._set_sections(document)
         try:
             self._find_on_add()
         except ValueError as exc:
@@ -528,7 +540,7 @@ class XTS():
             with masked_output(masked):
                 try:
                     yaml_runner = YamlRunner(
-                        self._command_sections,
+                        self._runner_sections,
                         program=f'xts {alias}',
                         hierarchical=True,
                         fail_fast=True,
@@ -746,11 +758,11 @@ class XTS():
         completion = argparse_completion.get_completion(arg_parser)
         if 'alias_name' in completion:
             completion.remove('alias_name')
-        if len(completion) == 0 and (comp_words:=(os.getenv('COMP_WORDS').split()))[1] in xts_alias.load_aliases().keys():
+        # the options that go before the alias are skipped to find it
+        words = _alias_word((os.getenv('COMP_WORDS') or '').split()[1:])
+        if not completion and words and words[0] in xts_alias.load_aliases():
             os.environ['_YAML_RUNNER_COMPLETE'] = os.getenv('_XTS_COMPLETE')
-            alias = comp_words[1]
-            comp_words.remove('xts')
-            comp_words.remove(alias)
+            alias, comp_words = words[0], words[1:]
             os.environ['COMP_WORDS'] = " ".join(comp_words)
             self._run_yaml_runner(alias, comp_words)
         else:

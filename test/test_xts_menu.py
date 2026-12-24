@@ -176,6 +176,10 @@ def test_menus_are_plain_text_when_piped(run):
     ("xts ", {"demo-board", "alias", "validate", "demo", "create", "migrate"}),
     ("xts demo-board ", {"board"}),
     ("xts demo-board board ", {"flash", "say"}),
+    ("xts --json demo-board ", {"board"}),
+    ("xts --dry-run --yes demo-board board ", {"flash", "say"}),
+    ("xts --timeout 5 demo-board board ", {"flash", "say"}),
+    ("xts --hang-after=5 demo-board ", {"board"}),
 ])
 def test_tab_completion_still_lists_every_level(run, monkeypatch, words, expected):
     monkeypatch.setenv("_XTS_COMPLETE", "complete_bash")

@@ -38,7 +38,9 @@ Values are never written to messages or logs.
 import contextlib
 import os
 import re
+import shlex
 import sys
+import threading
 from pathlib import Path
 
 MASK = '***'
@@ -159,6 +161,8 @@ def _mask_values(secrets) -> list[str]:
         lines = [line.strip() for line in text.strip().split('\n')]
         if len(lines) > 1:
             values.update(line for line in lines if line)
+        # as a passthrough argument it shows shell-quoted in the command line
+        values.add(shlex.quote(secret))
     values.discard('')
     return sorted(values, key=lambda value: (-len(value), value))
 
@@ -218,14 +222,29 @@ class MaskingStream:
     yaml_runner writes a command's output a line at a time, so a secret can
     span several writes. Text that may be the start of one is held until
     the next write settles it, or until ``finish``.
+
+    Each thread that writes has a masker of its own: yaml_runner reads a
+    command's stdout and stderr in two threads, and moves XTS-PROGRESS and
+    XTS-HEARTBEAT lines from stdout to stderr, so a line from one thread
+    must not split the held start of a secret from the other.
     """
 
     def __init__(self, stream, secrets):
         self._stream = stream
-        self._masker = _Masker(secrets)
+        self._secrets = secrets
+        self._maskers = {}
+        self._lock = threading.Lock()
 
     def write(self, text):
-        self._stream.write(self._masker.feed(text))
+        with self._lock:
+            writer = threading.current_thread()
+            # a thread that has ended will write no more: what it holds comes
+            # out first, so output keeps its order from one command to the next
+            for thread in [thread for thread in self._maskers
+                           if thread is not writer and not thread.is_alive()]:
+                self._stream.write(self._maskers.pop(thread).finish())
+            masker = self._maskers.setdefault(writer, _Masker(self._secrets))
+            self._stream.write(masker.feed(text))
         return len(text)
 
     def writelines(self, lines):
@@ -234,7 +253,10 @@ class MaskingStream:
 
     def finish(self):
         """Write out what is still held, masked."""
-        self._stream.write(self._masker.finish())
+        with self._lock:
+            for masker in self._maskers.values():
+                self._stream.write(masker.finish())
+            self._maskers.clear()
         self._stream.flush()
 
     def __getattr__(self, name):

@@ -227,6 +227,17 @@ def test_functions_are_snippets_used_by_commands_not_commands(run, tmp_path):
     assert run("f", "run", "hi")[:2] == (0, "HI\n")
     code, out, _ = run("f", "functions", "shout")
     assert code != 0
+    for menu in (run("f")[1], run("f", "--tree")[1]):
+        assert "functions" not in menu and "shout" not in menu
+        assert "run" in menu
+
+
+def test_a_functions_group_below_the_top_shows_in_the_menu(run, tmp_path):
+    (tmp_path / "f.xts").write_text(
+        "run:\n  functions:\n    greet:\n      command: echo greet\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "f.xts")[0] == 0
+    assert "functions" in run("f", "run")[1]
+    assert "greet" in run("f", "--tree")[1]
 
 
 def test_a_functions_group_below_the_top_still_runs(run, tmp_path):
