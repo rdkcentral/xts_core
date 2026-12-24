@@ -536,7 +536,7 @@ class XTS():
             if not os.getenv('_YAML_RUNNER_COMPLETE'):
                 arguments, secrets = self._prepare_command(alias, arguments, assume_yes,
                                                            dry_run=options.dry_run)
-            masked = list(secrets.values())
+            masked = [value for value in secrets.values() if value]
             with masked_output(masked):
                 try:
                     yaml_runner = YamlRunner(
@@ -699,7 +699,8 @@ class XTS():
         cannot be worked out, nothing runs.
 
         Returns:
-            tuple: (arguments for yaml_runner, credential values by name)
+            tuple: (arguments for yaml_runner, credential values by name,
+                None for a declared one that did not resolve)
         """
         document = self._document
         if document is None:
@@ -730,7 +731,9 @@ class XTS():
         except CredentialError as exc:
             error(escape(str(exc)))
         inject_credentials(values, declared=credentials)
-        return arguments, values
+        # A declared credential with no value goes to yaml_runner as None,
+        # which keeps it out of the command even if env or env_file sets it.
+        return arguments, {**{name: None for name in credentials}, **values}
 
     def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False,
                          config_path=None):

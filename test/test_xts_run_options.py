@@ -161,6 +161,21 @@ def test_a_progress_line_between_the_parts_of_a_secret_keeps_it_masked(xts, capf
     assert '***' in err
 
 
+@pytest.mark.parametrize('layer', ['env: {XTS_TEST_TOKEN: leaked}',
+                                   'env_file: token.env'])
+def test_an_unresolved_optional_credential_stays_unset_whatever_env_sets(
+        xts, capfd, monkeypatch, tmp_path, layer):
+    monkeypatch.delenv('XTS_TEST_TOKEN', raising=False)
+    (tmp_path / 'token.env').write_text('XTS_TEST_TOKEN=leaked\n')
+    _add(tmp_path, 'opt', 'run:\n  show:\n    command: echo "token=$XTS_TEST_TOKEN"\n'
+                          f'    {layer}\n'
+                          '    credentials: {XTS_TEST_TOKEN: {from: env, required: false}}\n')
+    code, out, _ = xts(capfd, '--json', 'opt', 'run', 'show')
+    assert code == 0
+    assert 'leaked' not in out
+    assert json.loads(out)['results'][0]['stdout'] == 'token=\n'
+
+
 def test_json_sends_a_confirmation_prompt_to_stderr(xts, capfd, monkeypatch, tmp_path):
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     # input() writes its prompt to sys.stdout, wherever that points
