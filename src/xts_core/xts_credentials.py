@@ -184,11 +184,20 @@ class _Masker:
                 return index
         return len(text)
 
-    def feed(self, text: str) -> str:
-        """Return the text that is safe to show, holding back the rest."""
+    def take(self) -> str:
+        """Return what is held back, unmasked, and hold nothing."""
+        held, self._held = self._held, ''
+        return held
+
+    def feed(self, text: str, before: str = '') -> str:
+        """Return the text that is safe to show, holding back the rest.
+
+        ``before`` is text held by another masker of the same stream that
+        came first; it goes ahead of this one's own.
+        """
         if not self._values:
-            return text
-        text = self._held + text
+            return before + text
+        text = before + self._held + text
         out = []
         position = 0
         while True:
@@ -238,13 +247,15 @@ class MaskingStream:
     def write(self, text):
         with self._lock:
             writer = threading.current_thread()
-            # a thread that has ended will write no more: what it holds comes
-            # out first, so output keeps its order from one command to the next
-            for thread in [thread for thread in self._maskers
-                           if thread is not writer and not thread.is_alive()]:
-                self._stream.write(self._maskers.pop(thread).finish())
+            # A thread that has ended will write no more. The next command's
+            # reader carries on its stream, so what it held goes first into
+            # this writer's masker: output keeps its order, and a secret split
+            # across two commands of a list is still found whole.
+            carried = ''.join(self._maskers.pop(thread).take()
+                              for thread in [thread for thread in self._maskers
+                                             if thread is not writer and not thread.is_alive()])
             masker = self._maskers.setdefault(writer, _Masker(self._secrets))
-            self._stream.write(masker.feed(text))
+            self._stream.write(masker.feed(text, before=carried))
         return len(text)
 
     def writelines(self, lines):

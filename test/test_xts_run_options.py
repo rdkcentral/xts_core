@@ -176,6 +176,36 @@ def test_an_unresolved_optional_credential_stays_unset_whatever_env_sets(
     assert json.loads(out)['results'][0]['stdout'] == 'token=\n'
 
 
+def test_a_secret_split_across_a_command_list_is_masked(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv('XTS_TEST_TOKEN', 'secret')
+    _add(tmp_path, 'lst', 'run:\n  split:\n    command: [printf sec, printf "ret\\n"]\n'
+                          '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    code, out, _ = xts(capfd, 'lst', 'run', 'split')
+    assert code == 0
+    assert out == '***\n'
+
+
+@pytest.mark.parametrize('options', [['--dry-run'], ['--dry-run', '--json']])
+def test_a_dry_run_masks_a_credential_passed_as_an_argument(xts, capfd, monkeypatch, tmp_path, options):
+    monkeypatch.setenv('XTS_TEST_TOKEN', 'dry-secret')
+    _add(tmp_path, 'dry', 'run:\n  say:\n    command: echo "$@"\n'
+                          '    params: {passthrough: true}\n'
+                          '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    code, out, err = xts(capfd, *options, 'dry', 'run', 'say', 'dry-secret')
+    assert code == 0
+    assert 'dry-secret' not in out + err
+    assert '***' in out
+
+
+def test_a_dry_run_still_needs_no_credentials(xts, capfd, monkeypatch, tmp_path):
+    monkeypatch.delenv('XTS_TEST_TOKEN', raising=False)
+    _add(tmp_path, 'dry', 'run:\n  say:\n    command: echo "$@"\n'
+                          '    params: {passthrough: true}\n'
+                          '    credentials: {XTS_TEST_TOKEN: {from: env}}\n')
+    code, out, _ = xts(capfd, '--dry-run', 'dry', 'run', 'say', 'hi')
+    assert code == 0 and 'hi' in out
+
+
 def test_json_sends_a_confirmation_prompt_to_stderr(xts, capfd, monkeypatch, tmp_path):
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
     # input() writes its prompt to sys.stdout, wherever that points

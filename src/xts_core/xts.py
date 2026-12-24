@@ -689,6 +689,23 @@ class XTS():
             names += 1
         return kept, taken
 
+    @staticmethod
+    def _credentials_to_mask(credentials: dict) -> dict:
+        """The declared credentials that can be read now, for masking only.
+
+        A dry run needs none of them and puts none in the environment, but
+        its output can still show one, passed as an argument. Those from the
+        environment or a file are read; a keyring one is not, as that could
+        ask to unlock the keyring.
+        """
+        readable = {name: {**(spec or {}), 'required': False}
+                    for name, spec in credentials.items()
+                    if (spec or {}).get('from', 'env') != 'keyring'}
+        try:
+            return resolve_credentials(readable)
+        except CredentialError:
+            return {}
+
     def _prepare_command(self, alias: str, arguments: list[str],
                          assume_yes: bool, dry_run: bool = False) -> tuple[list[str], dict]:
         """Apply the checks xts enforces before a command runs.
@@ -722,7 +739,7 @@ class XTS():
         destructive = document.effective_safety(path) == 'destructive'
         arguments, yes = self._take_yes(document, path, arguments, destructive)
         if dry_run:
-            return arguments, {}
+            return arguments, self._credentials_to_mask(document.effective_credentials(path))
         if destructive:
             self._confirm_destructive(alias, path, assume_yes or yes)
         credentials = document.effective_credentials(path)
