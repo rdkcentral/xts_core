@@ -31,10 +31,11 @@ run:
     description: print hello world in stdout
   echo_passthrough:
     description: Print all arguments passed after echo_passthrough.
-    command: echo $@
+    command: echo "$@"
     params:
-      # As the passthrough param has been set to true here
-      # the $@ in the command will substituted for all passed args after echo_passthrough
+      # As the passthrough param has been set to true here, the args given
+      # after echo_passthrough reach the command as its shell arguments:
+      # "$@" passes each on as it was given, spaces and all
       passthrough: true
   example:
     description: "Example of how nested commands work."
@@ -54,9 +55,9 @@ run:
         - echo "separate"
         - echo "echoes"
     list_passthrough:
-      description: Run each command listed, substituting the extra args in.
-      # As above, since passthrough is set to True all $@ will be replaced with all arguments
-      # following list_passthrough
+      description: Run each command listed, with the extra args.
+      # As above, since passthrough is set to True every command gets the args
+      # following list_passthrough as "$@"
       command:
         - echo "echo 1"
         - echo "$@"

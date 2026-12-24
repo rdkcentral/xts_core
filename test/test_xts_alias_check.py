@@ -180,3 +180,79 @@ def test_an_alias_that_is_already_broken_gives_an_error_not_a_traceback(run, tmp
     code, out, err = run("old", "run", "hi")
     assert code == 1 and err == ""
     assert "incorrectly formatted" in out and "Traceback" not in out
+
+
+# --- yaml_runner 2.4 (xts_core #130) ---------------------------------------
+
+@pytest.mark.parametrize("settings", [
+    "  env: {GREETING: from-group}\n",
+    "  env_file: [group.env]\n",
+])
+def test_a_group_environment_is_added_refreshed_and_applied(run, tmp_path, settings):
+    (tmp_path / "group.env").write_text("GREETING=from-group\n", encoding="utf-8")
+    (tmp_path / "e.xts").write_text(
+        "run:\n" + settings + "  hi:\n    command: echo \"$GREETING\"\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "e.xts")[0] == 0
+    assert run("alias", "refresh", "e")[0] == 0
+    assert run("e", "run", "hi")[:2] == (0, "from-group\n")
+
+
+def test_a_command_named_env_in_a_group_is_still_a_command(run, tmp_path):
+    (tmp_path / "e.xts").write_text(
+        "run:\n  env:\n    command: echo own-env\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "e.xts")[0] == 0
+    assert run("e", "run", "env")[:2] == (0, "own-env\n")
+
+
+@pytest.mark.parametrize("section", [
+    "functions:\n  command: echo hi\n",
+    "functions:\n  greet:\n    run:\n      command: echo hi\n",
+    "functions: [echo hi]\n",
+])
+def test_a_functions_section_that_is_not_snippets_is_refused(run, tmp_path, section):
+    (tmp_path / "f.xts").write_text(GOOD % "a" + section, encoding="utf-8")
+    code, _, err = run("alias", "add", tmp_path / "f.xts")
+    assert code == 2
+    assert "reusable snippets" in err
+    assert xts_alias.load_aliases() == {}
+    assert run("validate", tmp_path / "f.xts")[0] != 0
+
+
+def test_functions_are_snippets_used_by_commands_not_commands(run, tmp_path):
+    (tmp_path / "f.xts").write_text(
+        "functions:\n  shout:\n    description: upper case\n    command: tr a-z A-Z\n"
+        "run:\n  hi:\n    command: echo hi | {{shout}}\n", encoding="utf-8")
+    assert run("validate", tmp_path / "f.xts")[0] == 0
+    assert run("alias", "add", tmp_path / "f.xts")[0] == 0
+    assert run("f", "run", "hi")[:2] == (0, "HI\n")
+    code, out, _ = run("f", "functions", "shout")
+    assert code != 0
+    for menu in (run("f")[1], run("f", "--tree")[1]):
+        assert "functions" not in menu and "shout" not in menu
+        assert "run" in menu
+
+
+def test_a_functions_group_below_the_top_shows_in_the_menu(run, tmp_path):
+    (tmp_path / "f.xts").write_text(
+        "run:\n  functions:\n    greet:\n      command: echo greet\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "f.xts")[0] == 0
+    assert "functions" in run("f", "run")[1]
+    assert "greet" in run("f", "--tree")[1]
+
+
+def test_a_functions_group_below_the_top_still_runs(run, tmp_path):
+    (tmp_path / "f.xts").write_text(
+        "run:\n  functions:\n    greet:\n      command: echo greet\n", encoding="utf-8")
+    assert run("alias", "add", tmp_path / "f.xts")[0] == 0
+    assert run("f", "run", "functions", "greet")[:2] == (0, "greet\n")
+
+
+def test_on_add_reads_env_file_beside_the_source_file(run, tmp_path):
+    (tmp_path / "setup.env").write_text("WHERE=beside-source\n", encoding="utf-8")
+    (tmp_path / "s.xts").write_text(
+        "on_add: setup run\nsetup:\n  run:\n    env_file: setup.env\n"
+        "    command: echo \"$WHERE\"\n", encoding="utf-8")
+    code, out, _ = run("alias", "add", tmp_path / "s.xts", "--yes")
+    assert code == 0 and out.endswith("\nbeside-source\n")
+    code, out, _ = run("alias", "refresh", "s", "--yes")
+    assert code == 0 and out.endswith("\nbeside-source\n")

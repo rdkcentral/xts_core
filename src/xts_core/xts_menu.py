@@ -49,6 +49,15 @@ BUILT_INS = {
     'validate': 'Check an .xts file for mistakes',
 }
 
+#: Options that go before an alias name, as `xts --help` lists them.
+RUN_OPTIONS = {
+    '--dry-run': 'Show the commands without running them',
+    '--json': 'Print the result as JSON',
+    '--timeout SECONDS': 'Stop a command that runs too long',
+    '--hang-after SECONDS': 'Stop a command that prints nothing',
+    '--yes': 'Run destructive commands without asking',
+}
+
 
 def _console(stderr: bool = False) -> Console:
     """Return a console that writes plain text when piped or NO_COLOR is set."""
@@ -186,6 +195,11 @@ def print_main_menu() -> None:
     console.print(Text('Built-in commands', style='bold'))
     _print_rows(console, [(Text(name, style='cyan'), Text(text))
                           for name, text in BUILT_INS.items()], width)
+    console.print()
+    console.print(Text('Options (before alias)', style='bold'))
+    _print_rows(console, [(Text(name, style='cyan'), Text(text))
+                          for name, text in RUN_OPTIONS.items()],
+                max(cell_len(name) for name in RUN_OPTIONS))
     console.print()
     if rows:
         _hint(console, f'See what an alias can do: xts {rows[0][0]}')

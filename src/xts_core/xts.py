@@ -33,11 +33,15 @@ defined within an XTS configuration file (`.xts` extension). It allows for:
 The script utilizes the `yaml_runner` module to handle configuration
 parsing and command execution.
 """
+import argparse
+import contextlib
 import os
 import json
 import re
 import shlex
 import sys
+
+from dataclasses import dataclass
 
 import yaml
 try:
@@ -86,6 +90,60 @@ except ImportError:
     from xts_core.xts_migrate import run_migrate
 
 
+#: Options that go before the alias name and take a value.
+GLOBAL_VALUE_OPTIONS = ('--timeout', '--hang-after')
+#: Options that go before the alias name and take none.
+GLOBAL_FLAGS = ('--yes', '--json', '--dry-run')
+
+
+@dataclass
+class RunOptions:
+    """How xts runs an alias command: the options given before the alias."""
+    json: bool = False
+    dry_run: bool = False
+    timeout: float | None = None
+    hang_after: float | None = None
+
+
+def _seconds(text: str) -> float:
+    """An argparse type: a number of seconds above 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0
+    if not value > 0 or value == float('inf'):
+        raise argparse.ArgumentTypeError(f'expected a number of seconds above 0, got "{text}"')
+    return value
+
+
+def _alias_word(argv: list[str]) -> list[str]:
+    """The arguments from the alias name on: global options before it are skipped.
+
+    ``--yes`` is dropped wherever it is, as xts takes it itself.
+    """
+    words = [arg for arg in argv if arg != '--yes']
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in GLOBAL_FLAGS or word.split('=', 1)[0] in GLOBAL_VALUE_OPTIONS and '=' in word:
+            index += 1
+        elif word in GLOBAL_VALUE_OPTIONS:
+            index += 2
+        else:
+            break
+    return words[index:]
+
+
+def _mask_strings(value, secrets):
+    """Mask every string in a JSON-ready value, before it is encoded."""
+    if isinstance(value, str):
+        return mask(value, secrets)
+    if isinstance(value, list):
+        return [_mask_strings(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {key: _mask_strings(item, secrets) for key, item in value.items()}
+    return value
+
 
 class XTS():
     """
@@ -103,8 +161,12 @@ class XTS():
         """
         self._xts_config = None
         self._command_sections = {}
+        self._runner_sections = {}
         self._document = None
         self._plugins = [XTSAllocatorClient]
+        self._options = RunOptions()
+        self._config_path = None
+        self._command_path = ()
 
     @property
     def xts_config(self):
@@ -149,6 +211,7 @@ class XTS():
                 error(f'Could not read xts config: {config}')
             except (yaml.YAMLError, UnicodeDecodeError, ValueError):
                 error(f'The xts file is incorrectly formatted: {config}')
+            self._config_path = config
             self._load_document(config)
         else:
             error('xts config specified does not exist')    
@@ -165,16 +228,27 @@ class XTS():
                                                       check_requires=False, check_shell=False)
         except xts_format.XtsFormatError as exc:
             _, declared = xts_format.declared_major(self._xts_config)
-            if declared or isinstance(exc, xts_format.EmptyCommandError):
+            if declared or isinstance(exc, xts_format.FatalFormatError):
                 error(escape(f'{exc}\nCheck the file with: xts validate {config}'))
             warning(escape(f'{config}: {exc}. Running it as before; '
                            f'check it with: xts validate {config}'), stderr=True)
             try:
                 self._document = xts_format.load_legacy(self._xts_config, source=config)
-            except xts_format.EmptyCommandError as legacy_exc:
+            except xts_format.FatalFormatError as legacy_exc:
                 error(escape(f'{legacy_exc}\nCheck the file with: xts validate {config}'))
-        self._command_sections = self._document.runner_config()
+        self._set_sections(self._document, text_commands=True)
 
+
+    def _set_sections(self, document, text_commands: bool = False):
+        """Set what yaml_runner runs, and the commands the menus show.
+
+        yaml_runner gets the file's ``functions`` snippets too; the menus,
+        help and the tree show only commands, so they leave them out.
+        """
+        self._runner_sections = document.runner_config(text_commands=text_commands)
+        self._command_sections = {name: section
+                                  for name, section in self._runner_sections.items()
+                                  if name != xts_format.FUNCTIONS_KEY}
 
     def _get_yaml_command_choices(self) -> list[tuple]:
         """
@@ -229,6 +303,24 @@ class XTS():
             '--yes',
             action='store_true',
             help='Run commands marked destructive without asking.')
+        first_arg_parser.add_argument(
+            '--json',
+            action='store_true',
+            help='Print the result as JSON on stdout; the command\'s own output goes to stderr.')
+        first_arg_parser.add_argument(
+            '--dry-run',
+            action='store_true',
+            help='Print the shell commands that would run, and run nothing.')
+        first_arg_parser.add_argument(
+            '--timeout',
+            type=_seconds,
+            metavar='SECONDS',
+            help='Stop each shell line that runs longer than this (exit code 124).')
+        first_arg_parser.add_argument(
+            '--hang-after',
+            type=_seconds,
+            metavar='SECONDS',
+            help='Stop each shell line that prints nothing for this long (exit code 124).')
         first_arg_subparsers = first_arg_parser.add_subparsers(dest='alias_name',
                                                                metavar='')
         known_aliases = []
@@ -330,7 +422,7 @@ class XTS():
 
         self._xts_config = data
         self._document = document
-        self._command_sections = document.runner_config()
+        self._set_sections(document)
         try:
             self._find_on_add()
         except ValueError as exc:
@@ -429,27 +521,102 @@ class XTS():
         """Run a command from the loaded file and return its highest exit code.
 
         The file's safety and credential checks are applied first, and the
-        credential values are masked in everything the command prints.
+        credential values are masked in everything the command prints. With
+        --dry-run the commands are printed instead, and with --json the
+        result is printed as JSON.
         """
-        secrets = []
-        if not os.getenv('_YAML_RUNNER_COMPLETE'):
-            arguments, secrets = self._prepare_command(alias, arguments, assume_yes)
-        with masked_output(secrets):
-            try:
-                yaml_runner = YamlRunner(
-                    self._command_sections,
-                    program=f'xts {alias}',
-                    hierarchical=True,
-                    fail_fast=True,
-                    parser_class=XTSArgumentParser
-                )
-                _, _, exit_code = yaml_runner.run(arguments)
-            except Exception as e:
-                error(escape(mask(
-                    'An unrecognised command caused an error\n\n'
-                    f'Command Args: [{" ".join(arguments)}]\n\n'
-                    f'{str(e)}', secrets)))
-        return sorted(exit_code)[-1]
+        options = self._options
+        secrets = {}
+        self._command_path = ()
+        # With --json, stdout carries only the JSON: everything else, a prompt
+        # included, goes to stderr. The switch comes before the masking, so
+        # stdout and stderr each keep a masker of their own.
+        quiet = contextlib.redirect_stdout(sys.stderr) if options.json else contextlib.nullcontext()
+        with quiet:
+            if not os.getenv('_YAML_RUNNER_COMPLETE'):
+                arguments, secrets = self._prepare_command(alias, arguments, assume_yes,
+                                                           dry_run=options.dry_run)
+            masked = [value for value in secrets.values() if value]
+            with masked_output(masked):
+                try:
+                    yaml_runner = YamlRunner(
+                        self._runner_sections,
+                        program=f'xts {alias}',
+                        hierarchical=True,
+                        fail_fast=True,
+                        parser_class=XTSArgumentParser,
+                        env_dir=self._env_dir(),
+                    )
+                    if options.dry_run:
+                        commands = yaml_runner.plan(arguments)
+                    else:
+                        results = yaml_runner.execute(arguments, timeout=options.timeout,
+                                                      hang_after=options.hang_after,
+                                                      secrets=secrets)
+                except Exception as e:
+                    error(escape(mask(
+                        'An unrecognised command caused an error\n\n'
+                        f'Command Args: [{" ".join(arguments)}]\n\n'
+                        f'{str(e)}', masked)))
+        if options.dry_run:
+            self._print_dry_run(alias, arguments, commands, masked)
+            return 0
+        exit_code = max((result.exit_code for result in results), default=0)
+        if options.json:
+            self._print_json(alias, arguments, results, exit_code, masked)
+        return exit_code
+
+    @staticmethod
+    def _set_file_dir(alias: str):
+        """Set XTS_FILE_DIR to the folder of the alias's own .xts file.
+
+        Commands, and relative env_file paths, use files beside the .xts
+        file, not beside the cached copy xts runs.
+        """
+        source_dir = xts_alias.resolve_alias_source_dir(alias)
+        if source_dir:
+            os.environ['XTS_FILE_DIR'] = source_dir
+        else:
+            os.environ.pop('XTS_FILE_DIR', None)
+
+    def _env_dir(self) -> str | None:
+        """Where relative env_file paths are read from: beside the .xts file.
+
+        That is the folder the alias was added from (XTS_FILE_DIR), else the
+        folder of the file xts loaded.
+        """
+        if os.environ.get('XTS_FILE_DIR'):
+            return os.environ['XTS_FILE_DIR']
+        if self._config_path:
+            return os.path.dirname(os.path.abspath(self._config_path))
+        return None
+
+    def _print_dry_run(self, alias: str, arguments: list[str], commands: list[str], masked: list):
+        """Print the commands a dry run found, as text or as JSON."""
+        if self._options.json:
+            print(json.dumps(_mask_strings({
+                'alias': alias,
+                'command': list(self._command_path),
+                'arguments': arguments,
+                'dry_run': True,
+                'commands': commands,
+            }, masked), indent=2))
+            return
+        for command in commands:
+            print(mask(command, masked))
+
+    def _print_json(self, alias: str, arguments: list[str], results: list, exit_code: int,
+                    masked: list):
+        """Print the result of a run as JSON."""
+        print(json.dumps(_mask_strings({
+            'alias': alias,
+            'command': list(self._command_path),
+            'arguments': arguments,
+            'exit_code': exit_code,
+            'duration_s': sum(result.duration_s for result in results),
+            'timed_out': any(result.timed_out for result in results),
+            'results': [result.to_dict() for result in results],
+        }, masked), indent=2))
 
     def _run_on_add(self, alias: str, cached_path: str, yes: bool) -> int:
         """
@@ -462,6 +629,7 @@ class XTS():
             int: The command's exit code, 0 if it was not run, 1 if on_add is invalid.
         """
         self.xts_config = cached_path
+        self._set_file_dir(alias)
         try:
             words = self._find_on_add()
         except ValueError as exc:
@@ -521,16 +689,39 @@ class XTS():
             names += 1
         return kept, taken
 
+    @staticmethod
+    def _credentials_to_mask(credentials: dict) -> dict:
+        """The declared credentials that can be read now, for masking only.
+
+        A dry run needs none of them and puts none in the environment, but
+        its output can still show one, passed as an argument. Those from the
+        environment or a file are read; a keyring one is not, as that could
+        ask to unlock the keyring. Each is read on its own, so one that
+        cannot be read leaves the others masked.
+        """
+        values = {}
+        for name, spec in credentials.items():
+            spec = {**(spec or {}), 'required': False}
+            if spec.get('from', 'env') == 'keyring':
+                continue
+            try:
+                values.update(resolve_credentials({name: spec}))
+            except CredentialError:
+                continue
+        return values
+
     def _prepare_command(self, alias: str, arguments: list[str],
-                         assume_yes: bool) -> tuple[list[str], list[str]]:
+                         assume_yes: bool, dry_run: bool = False) -> tuple[list[str], dict]:
         """Apply the checks xts enforces before a command runs.
 
         Destructive commands need confirmation (or --yes), and the declared
         credentials must be present; they are put in the environment. Help
-        needs neither. When the command cannot be worked out, nothing runs.
+        and a dry run, which run nothing, need neither. When the command
+        cannot be worked out, nothing runs.
 
         Returns:
-            tuple: (arguments for yaml_runner, secret values to mask)
+            tuple: (arguments for yaml_runner, credential values by name,
+                None for a declared one that did not resolve)
         """
         document = self._document
         if document is None:
@@ -541,35 +732,29 @@ class XTS():
             error(escape(str(exc)))
         if wants_help:
             # Only the path and --help go on, so nothing can run unchecked.
-            return [*path, '--help'], []
+            return [*path, '--help'], {}
         if path not in document.commands:
-            return arguments, []
-        run_path = document.runner_command_path(path)
-        refusal = document.refusal(path) or document.refusal(run_path)
+            return arguments, {}
+        self._command_path = path
+        refusal = document.refusal(path)
         if refusal:
             error(escape(f'{refusal}\nIts credentials cannot be checked or masked, '
                          'so the command was not run.'))
-        if run_path != path:
-            warning(escape(f'yaml_runner 2.2 runs "{" ".join(run_path)}" for '
-                           f'"{" ".join(path)}" because they share a name; '
-                           'checks use the command that runs.'), stderr=True)
-        destructive = 'destructive' in (document.effective_safety(path),
-                                        document.effective_safety(run_path))
+        destructive = document.effective_safety(path) == 'destructive'
         arguments, yes = self._take_yes(document, path, arguments, destructive)
+        if dry_run:
+            return arguments, self._credentials_to_mask(document.effective_credentials(path))
         if destructive:
             self._confirm_destructive(alias, path, assume_yes or yes)
-        credentials = document.effective_credentials(run_path)
+        credentials = document.effective_credentials(path)
         try:
             values = resolve_credentials(credentials)
         except CredentialError as exc:
             error(escape(str(exc)))
         inject_credentials(values, declared=credentials)
-        unapplied = document.unapplied_keys(run_path)
-        if unapplied:
-            warning(f'{", ".join(unapplied)}: accepted but not applied yet; '
-                    'takes effect when xts moves to yaml_runner 2.4 (xts_core #81).',
-                    stderr=True)
-        return arguments, list(values.values())
+        # A declared credential with no value goes to yaml_runner as None,
+        # which keeps it out of the command even if env or env_file sets it.
+        return arguments, {**{name: None for name in credentials}, **values}
 
     def _run_yaml_runner(self, alias:str, arguments:list[str], assume_yes:bool=False,
                          config_path=None):
@@ -582,12 +767,7 @@ class XTS():
         else:
             aliases = {}
             self.xts_config = config_path
-        # Commands can use files beside their .xts file (not the cached copy).
-        source_dir = xts_alias.resolve_alias_source_dir(alias)
-        if source_dir:
-            os.environ['XTS_FILE_DIR'] = source_dir
-        else:
-            os.environ.pop('XTS_FILE_DIR', None)
+        self._set_file_dir(alias)
         # with stderr closed, print(file=None) would write to stdout
         if (not os.getenv('_XTS_COMPLETE') and sys.stderr is not None and alias in aliases
                 and xts_alias.alias_state(aliases[alias]) == 'changed'):
@@ -602,11 +782,11 @@ class XTS():
         completion = argparse_completion.get_completion(arg_parser)
         if 'alias_name' in completion:
             completion.remove('alias_name')
-        if len(completion) == 0 and (comp_words:=(os.getenv('COMP_WORDS').split()))[1] in xts_alias.load_aliases().keys():
+        # the options that go before the alias are skipped to find it
+        words = _alias_word((os.getenv('COMP_WORDS') or '').split()[1:])
+        if not completion and words and words[0] in xts_alias.load_aliases():
             os.environ['_YAML_RUNNER_COMPLETE'] = os.getenv('_XTS_COMPLETE')
-            alias = comp_words[1]
-            comp_words.remove('xts')
-            comp_words.remove(alias)
+            alias, comp_words = words[0], words[1:]
             os.environ['COMP_WORDS'] = " ".join(comp_words)
             self._run_yaml_runner(alias, comp_words)
         else:
@@ -622,8 +802,9 @@ class XTS():
         if os.getenv('_XTS_COMPLETE'):
             self._run_completion(parser)
             raise SystemExit(0)
-        # --yes may come before the alias: xts --yes <alias> <command>
-        words = [arg for arg in sys.argv[1:] if arg != '--yes']
+        # --yes, --json, --dry-run, --timeout and --hang-after may come
+        # before the alias: xts --json <alias> <command>
+        words = _alias_word(sys.argv[1:])
         if not words or xts_format.is_help_option(words[0]):
             xts_menu.print_main_menu()
             raise SystemExit(0)
@@ -652,6 +833,10 @@ class XTS():
             case 'create':
                 raise SystemExit(run_create(args.get('path')))
             case _:
+                self._options = RunOptions(json=bool(args.get('json')),
+                                           dry_run=bool(args.get('dry_run')),
+                                           timeout=args.get('timeout'),
+                                           hang_after=args.get('hang_after'))
                 self._run_yaml_runner(alias_name, remaining_args,
                                       assume_yes=bool(args.get('yes')))
 

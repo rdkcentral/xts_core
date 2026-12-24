@@ -176,6 +176,10 @@ def test_menus_are_plain_text_when_piped(run):
     ("xts ", {"demo-board", "alias", "validate", "demo", "create", "migrate"}),
     ("xts demo-board ", {"board"}),
     ("xts demo-board board ", {"flash", "say"}),
+    ("xts --json demo-board ", {"board"}),
+    ("xts --dry-run --yes demo-board board ", {"flash", "say"}),
+    ("xts --timeout 5 demo-board board ", {"flash", "say"}),
+    ("xts --hang-after=5 demo-board ", {"board"}),
 ])
 def test_tab_completion_still_lists_every_level(run, monkeypatch, words, expected):
     monkeypatch.setenv("_XTS_COMPLETE", "complete_bash")
@@ -300,3 +304,10 @@ def test_menu_classifies_a_node_by_its_command_key(capsys):
     xts_menu.print_group_menu(["demo"], {"only": {"command": ""}})
     xts_menu.print_tree(["demo"], {"only": {"command": []}})
     assert capsys.readouterr().out.count("only") == 2
+
+
+def test_the_main_menu_lists_the_options_that_go_before_an_alias(run):
+    out = run()[1]
+    assert "Options (before alias)" in out
+    for option in ("--dry-run", "--json", "--timeout SECONDS", "--hang-after SECONDS", "--yes"):
+        assert f"  {option}" in out

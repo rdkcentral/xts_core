@@ -171,7 +171,7 @@ def run_demo(xts_instance) -> None:
     xts_instance.xts_config = resolved_xts_path
     try:
         yaml_runner = YamlRunner(
-            xts_instance._command_sections,
+            xts_instance._runner_sections,
             program='xts',
             hierarchical=True,
             fail_fast=True,
@@ -179,7 +179,7 @@ def run_demo(xts_instance) -> None:
         )
     except TypeError:
         yaml_runner = YamlRunner(
-            xts_instance._command_sections,
+            xts_instance._runner_sections,
             program='xts',
             hierarchical=True,
             fail_fast=True
