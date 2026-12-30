@@ -69,11 +69,9 @@ Update check:
 
 import contextlib
 import errno
-import fcntl
 import hashlib
 import json
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -93,9 +91,9 @@ except ImportError:
     from yaml import SafeLoader
 
 try:
-    from . import utils
+    from . import utils, xts_platform
 except:
-    from xts_core import utils
+    from xts_core import utils, xts_platform
 
 try:
     from .xts_arg_parser import XTSArgumentParser
@@ -384,7 +382,8 @@ def fetch_url_to_cache(url) -> tuple[str, str]:
     fd, staged = tempfile.mkstemp(dir=CACHE_DIR, prefix=".stage-")
     try:
         os.chmod(staged, 0o666 & ~_umask())  # mkstemp makes it 0600
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        # newline="": the copy is compared with the URL byte for byte
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -509,13 +508,13 @@ def alias_lock():
         return
     ensure_dirs()
     with open(ALIAS_FILE + ".lock", "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        xts_platform.lock(handle)
         _lock_depth = 1
         try:
             yield
         finally:
             _lock_depth = 0
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            xts_platform.unlock(handle)
 
 
 def add_alias(name: str, cached_path: str, source: str, staged: str | None = None,
@@ -759,7 +758,9 @@ def _open_regular(path):
         IsADirectoryError: for a folder, which counts as missing.
         OSError: for anything else that isn't a regular file.
     """
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    if xts_platform.IS_WINDOWS and os.path.isdir(path):  # os.open refuses a folder there
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), str(path))
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     try:
         mode = os.fstat(fd).st_mode
         if stat.S_ISDIR(mode):
@@ -882,30 +883,25 @@ def _run_check_snapshot(name: str, snapshot: str) -> list[str]:
     env = dict(os.environ, XTS_NO_UPDATE_CHECK="1")
     prefix = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-c", _RUN_CHECK]
     try:
-        proc = subprocess.Popen(
-            [*prefix, "--_xts-check-snapshot", name, snapshot],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-            env=env, start_new_session=True)
+        with xts_platform.group(
+                [*prefix, "--_xts-check-snapshot", name, snapshot],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                env=env) as (proc, stop):
+            try:
+                out, _ = proc.communicate(timeout=CHECK_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                # A command with a timeout of its own runs in a process group that
+                # yaml_runner supervises: interrupt xts first, so yaml_runner stops
+                # that group, then stop everything left in the check's own group.
+                stop(CHECK_STOP_GRACE)
+                # Something it started in a session of its own may still hold the
+                # pipe open, so don't read it to the end: close it and reap the child.
+                with contextlib.suppress(OSError):
+                    proc.stdout.close()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=5)
+                return []
     except OSError:
-        return []
-    try:
-        out, _ = proc.communicate(timeout=CHECK_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        # A command with a timeout of its own runs in a process group that
-        # yaml_runner supervises: interrupt xts first, so yaml_runner stops
-        # that group, then stop everything left in the check's own group.
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGINT)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=CHECK_STOP_GRACE)
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        # Something it started in a session of its own may still hold the
-        # pipe open, so don't read it to the end: close it and reap the child.
-        with contextlib.suppress(OSError):
-            proc.stdout.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=5)
         return []
     if proc.returncode != 0:
         return []
@@ -979,7 +975,7 @@ def _claim_daily_scan(now: float) -> bool:
     os.makedirs(os.path.dirname(check_file), exist_ok=True)
     with open(check_file + ".lock", "a") as handle:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            xts_platform.lock(handle, wait=False)
         except OSError:
             return False
         try:
@@ -996,7 +992,7 @@ def _claim_daily_scan(now: float) -> bool:
                 json.dump({"time": now}, f)
             return True
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            xts_platform.unlock(handle)
 
 
 def update_notice(now: float | None = None) -> None:

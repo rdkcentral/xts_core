@@ -39,6 +39,7 @@ import os
 import json
 import re
 import shlex
+import signal
 import sys
 
 from dataclasses import dataclass
@@ -65,11 +66,11 @@ except ImportError:
     from xts_core.utils import error, info, warning
 
 try:
-    from . import xts_alias, xts_menu
+    from . import xts_alias, xts_menu, xts_platform
     from .demo import run_demo
     from .create import run_create
 except ImportError:
-    from xts_core import xts_alias, xts_menu
+    from xts_core import xts_alias, xts_menu, xts_platform
     from xts_core.demo import run_demo
     from xts_core.create import run_create
 
@@ -843,7 +844,11 @@ class XTS():
 
 
 def main():
+    xts_platform.use_utf8_output()
     if len(sys.argv) == 4 and sys.argv[1] == '--_xts-check-snapshot':
+        # A shell starts a background job with interrupts ignored, and that is
+        # inherited: take them again, since an interrupt is what stops a check.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
         XTS()._run_yaml_runner(sys.argv[2], ['check'], config_path=sys.argv[3])
         return
     if len(sys.argv) == 3 and sys.argv[1] == '--_xts-url-state':

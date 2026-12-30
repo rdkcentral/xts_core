@@ -62,7 +62,8 @@ RUN_OPTIONS = {
 def _console(stderr: bool = False) -> Console:
     """Return a console that writes plain text when piped or NO_COLOR is set."""
     plain = {'color_system': None} if os.getenv('NO_COLOR') else {}
-    return Console(stderr=stderr, highlight=False, markup=False, emoji=False, **plain)
+    return Console(stderr=stderr, highlight=False, markup=False, emoji=False,
+                   legacy_windows=False, **plain)
 
 
 _LEVEL = re.compile(r'L\d(?:-L\d)?(?=:)')

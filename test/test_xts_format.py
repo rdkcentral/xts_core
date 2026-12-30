@@ -105,13 +105,13 @@ def test_golden_files_validate(path, capsys, version):
 
 @pytest.mark.parametrize('path', GOLDEN, ids=lambda p: p.name)
 def test_golden_files_match_published_json_schema(path):
-    data = yaml.safe_load(path.read_text())
+    data = yaml.safe_load(path.read_text(encoding='utf-8'))
     assert xts_format.json_schema_errors(data, 1) == []
 
 
 @pytest.mark.parametrize('path', LEGACY_GOLDEN, ids=lambda p: p.name)
 def test_legacy_golden_files_load_as_xts1(path):
-    doc = xts_format.load_document(yaml.safe_load(path.read_text()), str(path))
+    doc = xts_format.load_document(yaml.safe_load(path.read_text(encoding='utf-8')), str(path))
     assert doc.schema == 'xts/1' and doc.is_legacy and doc.commands
 
 
@@ -119,7 +119,7 @@ def test_legacy_runner_view_is_unchanged_for_hello_world():
     """yaml_runner gets exactly what 2.0.0 gave it for an old file."""
     path = REPO / 'examples' / 'hello_world.xts'
     xts = XTS()
-    xts._xts_config = yaml.safe_load(path.read_text())
+    xts._xts_config = yaml.safe_load(path.read_text(encoding='utf-8'))
     old = xts._get_command_sections()
     new = xts_format.load_document(xts._xts_config).runner_config()
     assert new == old
@@ -389,7 +389,7 @@ def test_migrate_adds_schema_after_header():
 
 @pytest.mark.parametrize('path', GOLDEN, ids=lambda p: p.name)
 def test_migrated_golden_files_run_the_same(path):
-    text = path.read_text()
+    text = path.read_text(encoding='utf-8')
     new, _, _, _ = migrate_text(text)
     before = xts_format.load_document(yaml.safe_load(text), check_shell=False, check_requires=False)
     after = xts_format.load_document(yaml.safe_load(new), check_shell=False, check_requires=False)
@@ -463,7 +463,8 @@ def test_migrate_keeps_permissions_and_symlinks(tmp_path):
     assert run_migrate([str(link), '--yes']) == 0
     assert link.is_symlink()
     assert 'schema: xts/1' in path.read_text()
-    assert path.stat().st_mode & 0o777 == 0o640
+    if sys.platform != "win32":  # which has no such permissions
+        assert path.stat().st_mode & 0o777 == 0o640
 
 
 def test_migrate_without_tty_or_yes_does_not_write(tmp_path, capsys):

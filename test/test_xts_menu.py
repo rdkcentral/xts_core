@@ -22,6 +22,7 @@
 #* ******************************************************************************
 
 import json
+import os
 import sys
 
 import pytest
@@ -49,6 +50,7 @@ notes: {owner: me}
 def run(monkeypatch, tmp_path, capfd):
     """Run xts with one alias, `demo-board`, and return (code, stdout, stderr)."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # home on Windows
     monkeypatch.setenv("COLUMNS", "80")
     monkeypatch.setattr(xts_alias, "CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(xts_alias, "ALIAS_FILE", str(tmp_path / "aliases.json"))
@@ -85,7 +87,7 @@ def test_main_menu_lists_aliases_by_their_own_description(run, args):
 def test_main_menu_shows_the_source_of_an_alias_without_a_description(run):
     (run.home / "plain.xts").write_text("a:\n  command: echo a\n", encoding="utf-8")
     xts_alias.add_alias_from_input(str(run.home / "plain.xts"), "plain")
-    assert "plain        ~/plain.xts" in run()[1]
+    assert f"plain        ~{os.sep}plain.xts" in run()[1]
 
 
 def test_main_menu_still_shows_when_an_alias_cannot_be_read(run):
@@ -94,7 +96,7 @@ def test_main_menu_still_shows_when_an_alias_cannot_be_read(run):
         stream.write("broken: [")
     code, out, _ = run()
     assert code == 0
-    assert "demo-board   Cannot be read: " in out
+    assert "demo-board   Cannot be read:" in out
 
 
 def test_main_menu_aligns_unicode_alias_names(run):

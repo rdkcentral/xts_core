@@ -33,10 +33,16 @@ from pathlib import Path
 
 import pytest
 
-from xts_core import xts, xts_alias
+from xts_core import xts, xts_alias, xts_platform
 from xts_core.xts import XTS
 
 GOOD = "run:\n  hi:\n    command: echo %s\n"
+
+#: Starting Python takes longer on Windows, so limits on a child are longer there.
+SLOWER = 4 if sys.platform == "win32" else 1
+#: Windows has no named pipes, umask or Unix process ids. Stopping what a check
+#: started is tested there in test_xts_platform.py.
+UNIX = pytest.mark.skipif(sys.platform == "win32", reason="tests something only Unix has")
 
 
 @pytest.fixture
@@ -321,10 +327,9 @@ def test_a_bad_stamp_counts_as_a_missed_check(run, tmp_path, checking, monkeypat
 
 
 def test_only_one_process_scans_at_a_time(run, tmp_path, checking, monkeypatch):
-    import fcntl
     monkeypatch.setattr(xts_alias, "updates_needed", lambda: ["core: moved"])
     with open(xts_alias._update_check_path() + ".lock", "a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        xts_platform.lock(held)
         assert notice(DAY0) == ""
     assert "core: moved" in notice(DAY0)
 
@@ -406,6 +411,7 @@ def test_failing_or_slow_check_stays_quiet(run, tmp_path, monkeypatch):
     assert "offline" not in out and "late" not in out
 
 
+@UNIX
 def test_a_timed_out_check_leaves_nothing_running(run, tmp_path, monkeypatch):
     pid_file = tmp_path / "pid"
     add_checked(run, tmp_path, f"sleep 60 & echo $! > {pid_file}; wait")
@@ -675,8 +681,8 @@ def test_frozen_check_invokes_executable_directly(run, tmp_path, monkeypatch):
         def communicate(self, timeout):
             return b"original\n", b""
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(xts_alias.subprocess, "Popen",
-                        lambda args, **kwargs: (commands.append(args), Process())[1])
+    monkeypatch.setattr(xts_platform, "group", lambda args, **kwargs: contextlib.nullcontext(
+        (commands.append(args), (Process(), None))[1]))
     assert xts_alias.run_alias_check("core", xts_alias.load_aliases()["core"]) == ["original"]
     assert commands[0][1:3] == ["--_xts-check-snapshot", "core"]
 
@@ -924,6 +930,7 @@ def deadline(seconds):
         signal.signal(signal.SIGALRM, previous)
 
 
+@UNIX
 @pytest.mark.parametrize("which", ["source", "cached_path"])
 def test_a_named_pipe_in_place_of_a_file_never_hangs(run, sources, which):
     info = xts_alias.load_aliases()["same"]
@@ -940,6 +947,7 @@ def test_a_named_pipe_in_place_of_a_file_never_hangs(run, sources, which):
     assert "same" in xts_alias.load_aliases()
 
 
+@UNIX
 def test_running_an_alias_with_a_named_pipe_in_its_cache_fails_promptly(run, sources):
     pipe = Path(xts_alias.load_aliases()["same"]["cached_path"])
     pipe.unlink()
@@ -960,7 +968,13 @@ def test_the_check_never_imports_xts_core_from_the_working_folder(run, tmp_path,
     assert not mark.exists()
 
 
-def test_a_timed_out_check_with_a_timeout_of_its_own_leaves_nothing_running(run, tmp_path, monkeypatch):
+@UNIX
+@pytest.mark.parametrize("interrupts", [signal.default_int_handler, signal.SIG_IGN],
+                         ids=["terminal", "background"])
+def test_a_timed_out_check_with_a_timeout_of_its_own_leaves_nothing_running(run, tmp_path, monkeypatch,
+                                                                            request, interrupts):
+    before = signal.signal(signal.SIGINT, interrupts)
+    request.addfinalizer(lambda: signal.signal(signal.SIGINT, before))
     pid_file = tmp_path / "pid"
     path = tmp_path / "core.xts"
     # its own timeout puts the command in a process group yaml_runner supervises
@@ -1052,7 +1066,8 @@ def test_daily_scan_stops_a_download_that_keeps_sending(run, tmp_path, checking,
     assert time.monotonic() - started < 3
 
 
-@pytest.mark.parametrize("per_url,budget", [(0.75, 3), (3, 0.75)])
+@pytest.mark.parametrize("per_url,budget", [(0.75 * SLOWER, 3 * SLOWER), (3 * SLOWER, 0.75 * SLOWER)],
+                         ids=["url", "budget"])
 def test_daily_scan_interrupts_a_slow_unfilled_http_read(run, tmp_path, monkeypatch, per_url, budget):
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1064,7 +1079,7 @@ def test_daily_scan_interrupts_a_slow_unfilled_http_read(run, tmp_path, monkeypa
             self.send_response(200)
             self.end_headers()
             try:
-                for _ in range(50):
+                for _ in range(50 * SLOWER):
                     self.wfile.write(b"x")
                     self.wfile.flush()
                     time.sleep(0.05)
@@ -1083,7 +1098,7 @@ def test_daily_scan_interrupts_a_slow_unfilled_http_read(run, tmp_path, monkeypa
         monkeypatch.setattr(xts_alias, "URL_TIMEOUT", per_url)
         started = time.monotonic()
         assert xts_alias.updates_needed(budget=budget) == []
-        assert time.monotonic() - started < 2
+        assert time.monotonic() - started < 2 * SLOWER
         assert received.is_set()
     finally:
         server.shutdown()
@@ -1113,6 +1128,7 @@ def test_removing_one_name_keeps_a_copy_another_names_by_another_path(run, sourc
     assert cached.is_file()
 
 
+@UNIX
 def test_a_url_copy_gets_the_mode_the_umask_gives(run, monkeypatch):
     monkeypatch.setattr(xts_alias.requests, "get", lambda *_a, **_k: Reply(GOOD % "web"))
     old = os.umask(0o022)
@@ -1148,7 +1164,7 @@ def test_daily_url_check_does_not_follow_a_redirect(tmp_path, monkeypatch):
 
 
 def test_list_check_still_follows_the_alias_url_redirect(tmp_path, monkeypatch):
-    (cached := tmp_path / "web.xts").write_text(GOOD % "web", encoding="utf-8")
+    (cached := tmp_path / "web.xts").write_text(GOOD % "web", encoding="utf-8", newline="")
     asked = {}
 
     def get(url, **kwargs):

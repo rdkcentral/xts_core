@@ -71,6 +71,15 @@ To make this permanent:
 echo 'export PATH="$HOME/.xts/bin:$PATH"' >> ~/.bashrc
 ```
 
+### Windows
+xts runs on Windows with [uv](https://docs.astral.sh/uv/) and [Git for Windows](https://git-scm.com/download/win), whose bash runs the commands. `xts-install` is not needed:
+```powershell
+winget install --source winget Git.Git astral-sh.uv
+uv tool install git+https://github.com/rdkcentral/xts_core.git@master
+uv tool update-shell
+```
+Open a new terminal to use it. A command that calls a program Windows does not have, such as `sudo` or `apt`, fails as it would in Git Bash.
+
 ## Alias Management & Usage
 
 All XTS usage is now via **aliases**. You must add an alias for each .xts file (local or remote) you want to use. Direct usage of .xts files in the current directory is not supported.

@@ -43,7 +43,6 @@ model for tools that want it, and is ignored at run time.
 import json
 import re
 import shlex
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from importlib import metadata as importlib_metadata
@@ -54,6 +53,11 @@ try:
     from yaml import CSafeLoader as SafeLoader
 except ImportError:
     from yaml import SafeLoader
+
+try:
+    from . import xts_platform
+except ImportError:
+    from xts_core import xts_platform
 
 SCHEMA_PREFIX = 'xts/'
 LEGACY_MAJOR = 1
@@ -551,11 +555,11 @@ def _validate_shell_command(command: str, where: str) -> None:
     ``bash -n`` when bash is present, since shlex cannot read scripts.
     """
     if '\n' in command.strip():
-        bash = shutil.which('bash')
+        bash = xts_platform.find_bash()
         if bash is None:
             return
-        result = subprocess.run([bash, '-n', '-c', command], capture_output=True,
-                                text=True, check=False)
+        result = subprocess.run([bash, '-n'], input=command, capture_output=True,
+                                encoding='utf-8', errors='replace', check=False)
         if result.returncode != 0:
             detail = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'syntax error'
             raise XtsFormatError(f'Invalid shell command at "{where}": {detail}')
