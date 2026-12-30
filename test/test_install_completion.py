@@ -22,6 +22,8 @@
 #* ******************************************************************************
 """Tab completion is installed with xts, not turned on by a command."""
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -83,10 +85,71 @@ def test_xts_install_sets_up_completion_even_if_the_build_fails(home, monkeypatc
     monkeypatch.setattr(install.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 1, stdout="failed"))
     with pytest.raises(SystemExit) as result:
-        install._linux_install()
+        install.main()
     assert result.value.code == 1
     assert "Please check the log for more info" in capsys.readouterr().out
     assert (home / ".local/share/bash-completion/completions/xts").exists()
+
+
+@pytest.fixture
+def built(home, monkeypatch):
+    """xts-install with a build that passes, on the system and shell a test names."""
+    def run(system, shell):
+        monkeypatch.setattr(install.Path, "home", lambda *_: home)
+        monkeypatch.setattr(install.platform, "system", lambda: system)
+        monkeypatch.setenv("SHELL", shell)
+        with monkeypatch.context() as build:
+            build.setattr(install.subprocess, "run",
+                          lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=""))
+            install.main()
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+    return run
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_xts_install_sets_up_zsh_once_even_with_no_zshrc(system, home, built):
+    built(system, "/bin/zsh")
+    first = (home / ".zshrc").read_text()
+    built(system, "/bin/zsh")
+    assert (home / ".zshrc").read_text() == first
+    assert f'export PATH="{home}/.xts/bin:$PATH"' in first
+    assert "bashcompinit" in first
+
+
+def test_xts_install_keeps_what_zshrc_already_holds(home, built):
+    (home / ".zshrc").write_text("alias ll='ls -l'\n")
+    built("Darwin", "/bin/zsh")
+    assert (home / ".zshrc").read_text().startswith("alias ll='ls -l'\n")
+
+
+def test_xts_install_uses_the_folder_zsh_reads_its_files_from(home, built, monkeypatch):
+    monkeypatch.setenv("ZDOTDIR", str(home / "zsh"))
+    (home / "zsh").mkdir()
+    built("Darwin", "/bin/zsh")
+    assert "# XTS PATH" in (home / "zsh/.zshrc").read_text()
+    assert not (home / ".zshrc").exists()
+
+
+def test_xts_install_refuses_a_system_it_does_not_support(home, built, capsys):
+    with pytest.raises(SystemExit):
+        built("Windows", "")
+    assert "does not currently support your OS" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not shutil.which("zsh"), reason="zsh is not on this computer")
+def test_zsh_completes_xts_after_the_install(home, built):
+    built("Darwin", "/bin/zsh")
+    loaded = subprocess.run(["zsh", "-ic", "print -r -- $_comps[xts]"], capture_output=True,
+                            text=True, env={**os.environ, "HOME": str(home), "ZDOTDIR": str(home)})
+    assert "_xts_runner_completion" in loaded.stdout
+
+
+def test_the_script_uses_nothing_newer_than_the_bash_macos_has():
+    assert "mapfile" not in "\n".join(line.split("#")[0] for line in SCRIPT.read_text().splitlines())
+
+
+def test_pip_is_told_which_python_xts_needs():
+    assert 'requires-python = ">=3.10"' in (ROOT / "pyproject.toml").read_text().splitlines()
 
 
 def test_candidates_are_not_expanded_as_filenames(tmp_path):

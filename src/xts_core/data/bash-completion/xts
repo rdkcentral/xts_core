@@ -2,10 +2,14 @@
 
 function _xts_runner_completion()
 {
-	# mapfile keeps each candidate as typed: bash would expand one with * in it
-	# as a filename pattern. Blank lines are dropped, so with no candidates bash
-	# falls back to completing file names.
-	mapfile -t COMPREPLY < <(env COMP_WORDS="${COMP_WORDS[*]}" \
+	# read keeps each candidate as typed: bash would expand one with * in it as a
+	# filename pattern. Blank lines are dropped, so with no candidates the shell
+	# falls back to completing file names. macOS has bash 3.2, without mapfile.
+	local candidate
+	COMPREPLY=()
+	while IFS= read -r candidate; do
+		COMPREPLY+=("$candidate")
+	done < <(env COMP_WORDS="${COMP_WORDS[*]}" \
 					COMP_CWORD="$COMP_CWORD" \
 					_XTS_COMPLETE=complete_bash "$1" | grep -v '^$')
 	return 0

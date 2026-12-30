@@ -23,7 +23,7 @@ This is the single source of guidance for AI agents working on xts_core. Claude 
 
 ## Project context
 
-XTS Core is a Python CLI for running declarative command workflows defined in `.xts` YAML files. Target Linux and Python 3.10+. Prioritize the alias-based workflow described in [README.md](README.md) over direct file execution.
+XTS Core is a Python CLI for running declarative command workflows defined in `.xts` YAML files. Target Linux, macOS and Python 3.10+. Prioritize the alias-based workflow described in [README.md](README.md) over direct file execution.
 
 ## Architecture
 

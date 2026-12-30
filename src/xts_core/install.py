@@ -37,15 +37,15 @@ SCRIPT_PATH = Path(__file__).absolute()
 SCRIPT_DIR = Path(os.path.dirname(SCRIPT_PATH))
 
 def main():
-    if 'Linux' in platform.platform():
-        _linux_install()
+    if platform.system() in ('Linux', 'Darwin'):
+        _install()
     else:
         error('Unfortunately XTS does not currently support your OS')
 
-def _linux_install():
+def _install():
     user_home = Path('.').home()
     try:
-        info(f'Tab completion for bash installed: {install_completion(user_home)}')
+        info(f'Tab completion installed: {install_completion(user_home)}')
     except OSError as exc:
         warning(f'Could not install tab completion: {exc}')
     xts_dir = user_home.joinpath(Path('.xts'))
@@ -92,6 +92,9 @@ def _linux_install():
             case 'bash':
                 _install_bash(user_home)
                 info('XTS has been installed successfully.\n')
+            case 'zsh':
+                _install_zsh(user_home)
+                info('XTS has been installed successfully.\n')
             case _:
                 warning('XTS has been installed successfully, but we could not automatically add xts to your PATH.\n' +
                         'Please add the following line to your shell config file:\n' +
@@ -113,8 +116,31 @@ def _install_bash(user_home: Path):
             f.write('\n# XTS PATH\n')
             f.write(f'export PATH="{user_home.joinpath(Path(".xts/bin"))}:$PATH"\n')
 
+def _install_zsh(user_home: Path):
+    """Put xts and its tab completion in .zshrc, which macOS does not create.
+
+    zsh has no folder of its own that it searches in every setup, so .zshrc
+    loads the bash script through bashcompinit.
+    """
+    rc_file = Path(os.getenv('ZDOTDIR') or user_home) / '.zshrc'
+    rc_content = rc_file.read_text(encoding='utf-8') if rc_file.exists() else ''
+    completion = _completion_file(user_home)
+    with open(rc_file, 'a', encoding='utf-8') as f:
+        if '# XTS PATH' not in rc_content:
+            f.write('\n# XTS PATH\n')
+            f.write(f'export PATH="{user_home / ".xts/bin"}:$PATH"\n')
+        if '# XTS COMPLETION' not in rc_content:
+            f.write('\n# XTS COMPLETION\n')
+            f.write('(( $+functions[compdef] )) || { autoload -Uz compinit && compinit; }\n')
+            f.write('autoload -Uz bashcompinit && bashcompinit\n')
+            f.write(f'[ -r "{completion}" ] && source "{completion}"\n')
+
+def _completion_file(user_home: Path) -> Path:
+    data_home = Path(os.getenv('XDG_DATA_HOME') or user_home / '.local' / 'share')
+    return data_home / 'bash-completion' / 'completions' / 'xts'
+
 def install_completion(user_home: Path | None = None) -> Path:
-    """Install bash tab completion where every bash-completion version finds it.
+    """Install tab completion where every bash-completion version finds it.
 
     Installs made with pip or uv already carry the file, but a tool's own
     folder is only searched by bash-completion 2.12 and later.
@@ -123,8 +149,7 @@ def install_completion(user_home: Path | None = None) -> Path:
         Path: The file written.
     """
     user_home = user_home or Path.home()
-    data_home = Path(os.getenv('XDG_DATA_HOME') or user_home / '.local' / 'share')
-    target = data_home / 'bash-completion' / 'completions' / 'xts'
+    target = _completion_file(user_home)
     script = importlib_resources.files(xts_core).joinpath('data/bash-completion/xts').read_text(encoding='utf-8')
     # Earlier versions sourced this copy from .bashrc: keep it current.
     old_copy = user_home / '.bash_completion.d' / 'xts_bash_completion.sh'

@@ -42,7 +42,7 @@ XTS is a flexible, declarative command orchestration system for embedded and dev
 - **CLI Access:** Use `xts <alias> <group> <command>` to execute defined commands directly.
 - **Plugin Support:** Extend XTS with Python plugins (see `src/xts_core/plugins`).
 - **Resource Awareness:** Integrates with external tools (e.g., Allocator Client) for hardware resource management.
-- **Linux Support:** Designed for Linux environments (Python 3.10+ required).
+- **Linux and macOS:** Runs on both (Python 3.10+ required).
 
 ## Use Cases
 
@@ -55,20 +55,16 @@ XTS is a flexible, declarative command orchestration system for embedded and dev
 
 ### Requirements
 - Python 3.10 or above
-- Linux OS
+- Linux or macOS. The Python that comes with macOS is older: install one with `brew install python` or [uv](https://docs.astral.sh/uv/)
 
 ### Install Steps
 ```sh
 pip install git+https://github.com/rdkcentral/xts_core.git@master
 xts-install
 ```
-After installation, the `xts` binary is placed in `$HOME/.xts/bin/`. Add this to your PATH:
+`xts-install` places the `xts` binary in `$HOME/.xts/bin/` and adds that folder and tab completion to bash or zsh. Open a new terminal to use them. In another shell, add the folder to your PATH:
 ```sh
 export PATH="$HOME/.xts/bin:$PATH"
-```
-To make this permanent:
-```sh
-echo 'export PATH="$HOME/.xts/bin:$PATH"' >> ~/.bashrc
 ```
 
 ## Alias Management & Usage
